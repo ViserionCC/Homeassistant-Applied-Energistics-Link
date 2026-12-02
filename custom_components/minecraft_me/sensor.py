@@ -65,6 +65,11 @@ SPECS: list[tuple] = [
     ("letztes_update", "sensor.me_letztes_update", "Letztes Update", "me",
      lambda h: h.last_seen, None, None, SensorDeviceClass.TIMESTAMP, "mdi:clock-check-outline",
      None, None, None),
+    ("craft_status", "sensor.me_craft_status", "Craft Status", "me",
+     lambda h: h.craft_status, None, None, None, "mdi:hammer-wrench", None,
+     lambda h: {"auftraege": [{k: v for k, v in j.items() if not k.startswith("_")} for j in h.craft_jobs],
+                "craftbar": len(h.craftables), "moeglich": h.can_craft,
+                "treffer": h.craft_matches()}, None),
 
     ("core_status", "sensor.draconic_core_status", "Core Status", "core",
      lambda h: "online" if _core_ok(h) else "keine Daten",

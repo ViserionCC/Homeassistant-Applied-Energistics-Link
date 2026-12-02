@@ -1,12 +1,15 @@
 --[[
   ME Bridge + Draconic Energy Core -> Home Assistant (Integration "Minecraft ME")
-  Version : 2.0
+  Version : 2.1
   Benoetigt: CC:Tweaked + Advanced Peripherals (ME Bridge) + AE2
              in HA: Integration custom_components/minecraft_me
 
   Schickt alle 30 Sekunden ein einziges Datenpaket an den Webhook der
   Integration. Ranglisten, Favoriten, Icons und die Item-Sensoren macht
   Home Assistant selbst. Kein Token mehr noetig.
+
+  Ab 2.1 holt es ausserdem Autocrafting-Auftraege aus Home Assistant ab
+  (alle craftPoll Sekunden) und startet sie im ME-System.
 
   Den Energy Core liest es direkt (Pylon per Wired Modem) oder empfaengt
   ihn per Ender Modem vom Computer am Pylon (draconic_core_sender).
@@ -23,6 +26,7 @@ local CONFIG = {
 
   interval  = 30,     -- Sekunden zwischen den Sendungen
   fluids    = true,
+  craftPoll = 5,      -- Sekunden zwischen Craft-Abfragen (0 = kein Autocrafting)
 
   core         = true,
   coreProtocol = "draconic_core",
@@ -31,12 +35,13 @@ local CONFIG = {
 
 -- ------------------------------------------------------------------
 
-local VERSION = "2.0"
+local VERSION = "2.1"
 local EMPTY   = textutils.empty_json_array or {}
 local HEADERS = { ["Content-Type"] = "application/json" }
 
 local coreMsg, coreMsgTime, coreFrom = nil, 0, nil
 local corePrev = nil
+local craftResults = {}       -- Ergebnisse, die mit dem naechsten Paket an HA gehen
 
 -- ---------- Hilfsfunktionen ----------
 
@@ -168,6 +173,62 @@ local function coreData()
   return nil
 end
 
+-- ---------- Autocrafting ----------
+
+local function getCraftables(bridge)
+  local raw = call(bridge, { "getCraftableItems", "listCraftableItems" }, {})
+  if type(raw) ~= "table" then raw = call(bridge, { "getCraftableItems", "listCraftableItems" }) end
+  local list, seen = {}, {}
+  for _, it in pairs(type(raw) == "table" and raw or {}) do
+    if type(it) == "table" and type(it.name) == "string" and not seen[it.name] then
+      seen[it.name] = true
+      list[#list + 1] = { id = it.name, n = cleanName(it.displayName, it.name) }
+    end
+  end
+  return list
+end
+
+local function craftOne(bridge, job)
+  if type(bridge.craftItem) ~= "function" then
+    return false, "ME Bridge kann nicht craften"
+  end
+  local ok, res, err = pcall(bridge.craftItem, { name = job.id, count = math.floor(tonumber(job.n) or 1) })
+  if not ok then return false, tostring(res) end
+  if res == true or type(res) == "table" then return true end
+  return false, tostring(err or "Nicht craftbar oder Zutaten fehlen")
+end
+
+local function handleJobs(st, jobs)
+  if type(jobs) ~= "table" or #jobs == 0 then return end
+  local bridge = findBridge()
+  for _, job in ipairs(jobs) do
+    local ok, err
+    if bridge then ok, err = craftOne(bridge, job) else ok, err = false, "Kein ME Bridge gefunden" end
+    craftResults[#craftResults + 1] = { j = job.j, ok = ok, e = err }
+    st.craft = (ok and "gestartet: " or "Fehler: ") .. tostring(job.n) .. "x " .. tostring(job.id)
+  end
+end
+
+-- Antwort von HA lesen; true, wenn der Webhook sie angenommen hat
+local function readAnswer(st, res)
+  local text = res.readAll() or ""
+  res.close()
+  local ans = textutils.unserializeJSON(text)
+  if type(ans) ~= "table" or ans.ok ~= true then return false end
+  craftResults = {}
+  handleJobs(st, ans.craft)
+  return true
+end
+
+local function poll(st)
+  local body = textutils.serializeJSON({
+    v = VERSION, computer = os.getComputerID(), poll = true,
+    craft = (#craftResults > 0) and craftResults or EMPTY,
+  })
+  local res = http.post(CONFIG.haUrl .. "/api/webhook/" .. CONFIG.webhookId, body, HEADERS)
+  if res then readAnswer(st, res) end
+end
+
 -- ---------- Anzeige ----------
 
 local function col(c) return term.isColor() and c or colors.white end
@@ -204,13 +265,16 @@ local function draw(st)
     row(10, "Energy Core", st.core or "keine Daten", st.coreOk and col(colors.lime) or col(colors.orange))
     row(11, "Ender Modem", st.modem or "keins gefunden")
   end
+  if CONFIG.craftPoll > 0 then
+    row(12, "Crafting", st.craft or "bereit")
+  end
 
-  term.setCursorPos(2, 13)
+  term.setCursorPos(2, 14)
   term.setTextColor(colors.gray)
   term.write("[U] Senden   [Strg+T] Beenden")
 
   if st.ok == false then
-    term.setCursorPos(1, 15)
+    term.setCursorPos(1, 16)
     term.setTextColor(col(colors.red))
     print(st.msg)
   end
@@ -254,6 +318,10 @@ local function update(st)
       local items, total = collect(raw, false)
       st.items, st.total = #items, total
       payload.items = (#items > 0) and items or EMPTY
+      if CONFIG.craftPoll > 0 then
+        local cr = getCraftables(bridge)
+        payload.cr = (#cr > 0) and cr or EMPTY
+      end
       if CONFIG.fluids then
         local fl = collect(call(bridge, { "getFluids", "listFluids", "listFluid" }, {}), true)
         payload.fluids = (#fl > 0) and fl or EMPTY
@@ -270,6 +338,7 @@ local function update(st)
   end
 
   -- Senden (ein einziges Paket)
+  if #craftResults > 0 then payload.craft = craftResults end
   local body = textutils.serializeJSON(payload)
   st.bytes = #body
   st.ok, st.msg = nil, "Sende ..."
@@ -281,9 +350,7 @@ local function update(st)
     st.ok, st.msg = false, "Home Assistant: " .. (code and ("HTTP " .. code) or tostring(err))
     return
   end
-  local answer = res.readAll() or ""
-  res.close()
-  if not answer:find('"ok"') then
+  if not readAnswer(st, res) then
     st.ok, st.msg = false, "Webhook unbekannt: Integration in HA eingerichtet? Webhook-ID gleich?"
     return
   end
@@ -322,6 +389,11 @@ local function main()
   end
 
   draw(st)
+  -- Ein einziger Timer: http.post verschluckt waehrend des Wartens andere
+  -- Ereignisse, deshalb wird er erst nach jedem Senden neu gestellt.
+  local step = CONFIG.interval
+  if CONFIG.craftPoll > 0 and CONFIG.craftPoll < step then step = CONFIG.craftPoll end
+  local nextFull = 0
   local timer = os.startTimer(0)
   while true do
     local ev, p1, p2, p3 = os.pullEventRaw()
@@ -330,15 +402,21 @@ local function main()
 
     if not stop and ((ev == "timer" and p1 == timer) or (ev == "key" and p1 == keys.u)) then
       if ev == "key" then os.cancelTimer(timer) end
-      st.runs = st.runs + 1
-      local ok, err = pcall(update, st)
-      if not ok then
-        if tostring(err):find("Terminated") then stop = true
-        else st.ok, st.msg = false, "Fehler: " .. tostring(err) end
+      local ok, err
+      if ev == "key" or os.epoch("utc") >= nextFull then
+        st.runs = st.runs + 1
+        ok, err = pcall(update, st)
+        nextFull = os.epoch("utc") + CONFIG.interval * 1000
+        if not ok and not tostring(err):find("Terminated") then
+          st.ok, st.msg = false, "Fehler: " .. tostring(err)
+        end
+      else
+        ok, err = pcall(poll, st)
       end
+      if not ok and tostring(err):find("Terminated") then stop = true end
       if not stop then
         draw(st)
-        timer = os.startTimer(CONFIG.interval)
+        timer = os.startTimer(step)
       end
     end
 

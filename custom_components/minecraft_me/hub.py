@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from typing import Any
 
 from aiohttp import web
@@ -14,7 +15,17 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
-from .const import FAV_SLOTS, ICON_DIR, ICON_RELOAD, ICON_URL, LEGACY_PREFIX, OFFLINE_AFTER
+from .const import (
+    CRAFT_HISTORY,
+    CRAFT_MIN_VERSION,
+    CRAFT_TIMEOUT,
+    FAV_SLOTS,
+    ICON_DIR,
+    ICON_RELOAD,
+    ICON_URL,
+    LEGACY_PREFIX,
+    OFFLINE_AFTER,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,6 +40,14 @@ def _num(value: Any) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _version_tuple(text: Any) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", str(text or "")))
+
+
+class CraftError(Exception):
+    """Craft-Auftrag nicht möglich (Text geht an den Benutzer)."""
 
 
 def _read_index(path: str) -> set[str] | None:
@@ -81,6 +100,13 @@ class Hub:
         self.icon_index: set[str] = set()
         self.icon_base = ICON_URL
         self._icon_loaded = 0.0
+
+        # Autocrafting: Aufträge warten hier, bis der Computer sie abholt
+        self.craftables: dict[str, str] = {}      # Item-ID -> Name
+        self.craft_queue: list[dict[str, Any]] = []
+        self.craft_jobs: list[dict[str, Any]] = []  # Verlauf, neueste zuerst
+        self.craft_item = ""                       # Eingabefeld im Dashboard
+        self.craft_amount = 1
 
         # Item-Sensoren werden dynamisch angelegt (sensor.py setzt diese Felder)
         self.add_item_entities = None
@@ -140,6 +166,86 @@ class Hub:
                 return entry
         return None
 
+    # ---------- Autocrafting ----------
+
+    @property
+    def can_craft(self) -> bool:
+        """Lua-Script ab Version 2.1 holt Aufträge ab."""
+        return _version_tuple(self.version) >= CRAFT_MIN_VERSION
+
+    def resolve_craftable(self, query: str) -> tuple[str, str] | None:
+        """Erst exakte ID/Name, sonst Teiltreffer (kürzester Name gewinnt)."""
+        q = query.strip().lower()
+        if not q:
+            return None
+        for item_id, name in self.craftables.items():
+            if item_id.lower() == q or name.lower() == q:
+                return item_id, name
+        hits = [(item_id, name) for item_id, name in self.craftables.items()
+                if q in name.lower() or q in item_id.lower()]
+        return min(hits, key=lambda h: (len(h[1]), h[1])) if hits else None
+
+    def craft_matches(self, limit: int = 8) -> list[str]:
+        """Namen craftbarer Items, die zum Eingabefeld passen (Vorschläge im Dashboard)."""
+        q = self.craft_item.strip().lower()
+        if not q:
+            return []
+        hits = sorted({name for item_id, name in self.craftables.items()
+                       if q in name.lower() or q in item_id.lower()}, key=lambda n: (len(n), n))
+        return hits[:limit]
+
+    @callback
+    def async_request_craft(self, query: str, amount: int) -> dict[str, Any]:
+        if amount < 1:
+            raise CraftError("Menge muss mindestens 1 sein")
+        if not self.connected:
+            raise CraftError("Der ComputerCraft-Computer ist nicht verbunden")
+        if not self.can_craft:
+            raise CraftError(f"Das Lua-Script auf dem Computer ist Version {self.version or '?'}, "
+                             "Autocrafting braucht 2.1 oder neuer")
+        hit = self.resolve_craftable(query)
+        if hit is None:
+            raise CraftError(f"Kein craftbares Item gefunden für „{query.strip()}“")
+        job = {"job": uuid.uuid4().hex[:8], "id": hit[0], "name": hit[1], "amount": int(amount),
+               "status": "wartet", "message": "", "created": dt_util.utcnow().isoformat(),
+               "_t": time.monotonic()}
+        self.craft_queue.append(job)
+        self.craft_jobs.insert(0, job)
+        del self.craft_jobs[CRAFT_HISTORY:]
+        self.async_notify()
+        return job
+
+    def _take_craft_jobs(self) -> list[dict[str, Any]]:
+        """Wartende Aufträge an den Computer geben (je einmal)."""
+        now = time.monotonic()
+        out = []
+        for job in self.craft_queue:
+            if now - job["_t"] > CRAFT_TIMEOUT:
+                job["status"], job["message"] = "abgelaufen", "Computer hat den Auftrag nicht abgeholt"
+                continue
+            job["status"] = "gesendet"
+            out.append({"j": job["job"], "id": job["id"], "n": job["amount"]})
+        self.craft_queue = []
+        return out
+
+    def _apply_craft_results(self, results: Any) -> None:
+        if not isinstance(results, list):
+            return
+        jobs = {job["job"]: job for job in self.craft_jobs}
+        for res in results:
+            if not isinstance(res, dict) or res.get("j") not in jobs:
+                continue
+            job = jobs[res["j"]]
+            job["status"] = "gestartet" if res.get("ok") else "fehlgeschlagen"
+            job["message"] = str(res.get("e") or "")[:200]
+
+    @property
+    def craft_status(self) -> str:
+        if not self.craft_jobs:
+            return "bereit"
+        job = self.craft_jobs[0]
+        return f"{job['amount']}× {job['name']}: {job['status']}"
+
     # ---------- Webhook ----------
 
     async def handle_webhook(self, hass: HomeAssistant, webhook_id: str, request: web.Request):
@@ -149,8 +255,19 @@ class Hub:
             return web.json_response({"ok": False, "error": "kein JSON"}, status=400)
         if not isinstance(payload, dict):
             return web.json_response({"ok": False, "error": "falsches Format"}, status=400)
+        if payload.get("poll"):
+            # Kurze Abfrage zwischen den Datenpaketen: nur Crafting
+            self.last_seen = dt_util.utcnow()
+            self.version = payload.get("v") or self.version
+            self._apply_craft_results(payload.get("craft"))
+            answer = {"ok": True, "craft": self._take_craft_jobs()}
+            self.async_notify()
+            return web.json_response(answer)
         await self.async_process(payload)
-        return web.json_response({"ok": True, "items": len(self.items)})
+        answer: dict[str, Any] = {"ok": True, "items": len(self.items)}
+        if self.can_craft:
+            answer["craft"] = self._take_craft_jobs()
+        return web.json_response(answer)
 
     async def async_process(self, payload: dict[str, Any]) -> None:
         self.last_seen = dt_util.utcnow()
@@ -189,6 +306,16 @@ class Hub:
 
         core = payload.get("core")
         self.core = core if isinstance(core, dict) else None
+
+        craftables = {e["id"]: e["name"] for e in self.items if e["craftable"]}
+        raw_cr = payload.get("cr")
+        if isinstance(raw_cr, list):
+            for it in raw_cr:
+                if isinstance(it, dict) and it.get("id"):
+                    craftables.setdefault(str(it["id"]), str(it.get("n") or it["id"]))
+        if craftables or isinstance(raw_cr, list) or self.has_items:
+            self.craftables = craftables
+        self._apply_craft_results(payload.get("craft"))
 
         if time.monotonic() - self._icon_loaded > ICON_RELOAD or self._icon_loaded == 0:
             base = self.hass.config.path(*ICON_DIR)

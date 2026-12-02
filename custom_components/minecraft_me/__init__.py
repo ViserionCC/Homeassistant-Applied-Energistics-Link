@@ -8,15 +8,27 @@ from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_WEBHOOK_ID, Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_DASHBOARD, CONF_PREFIX, DOMAIN, LEGACY_PREFIX
 from .dashboard import async_register_dashboard, async_remove_dashboard
 from .hub import Hub
+from .download import LuaDownloadView
+from .services import async_setup_services
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.TEXT]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.TEXT, Platform.NUMBER, Platform.BUTTON]
 
 type MeConfigEntry = ConfigEntry[Hub]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async_setup_services(hass)
+    hass.http.register_view(LuaDownloadView())
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MeConfigEntry) -> bool:

@@ -1,0 +1,7 @@
+{
+  "services": {
+    "craft": {
+      "service": "mdi:hammer-wrench"
+    }
+  }
+}

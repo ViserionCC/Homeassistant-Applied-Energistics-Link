@@ -1,0 +1,18 @@
+craft:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: minecraft_me
+    item:
+      required: true
+      example: "minecraft:iron_block"
+      selector:
+        text:
+    amount:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 1000000
+          mode: box

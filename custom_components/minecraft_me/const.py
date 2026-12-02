@@ -20,3 +20,7 @@ ICON_URL = "/local/mc_icons"
 ICON_RELOAD = 300                  # index.txt alle 5 Minuten neu lesen
 
 DASHBOARD_ICON = "mdi:minecraft"
+
+CRAFT_MIN_VERSION = (2, 1)     # Lua-Script, das Craft-Aufträge abholt
+CRAFT_TIMEOUT = 300            # nicht abgeholte Aufträge verfallen nach 5 Minuten
+CRAFT_HISTORY = 10             # so viele Aufträge merkt sich der Status-Sensor

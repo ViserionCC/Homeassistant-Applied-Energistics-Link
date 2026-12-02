@@ -1,4 +1,4 @@
-"""Eingabefelder: Suche und Favoriten (gehören zum Gerät, bleiben nach Neustarts erhalten)."""
+"""Eingabefelder: Suche, Favoriten und Craft-Item (gehören zum Gerät, bleiben nach Neustarts erhalten)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ async def async_setup_entry(
         MeText(hub, f"favorit_{i}", f"text.me_favorit_{i}", f"Favorit {i}", "mdi:star", slot=i)
         for i in range(1, FAV_SLOTS + 1)
     ]
+    entities.append(MeText(hub, "craft_item", "text.me_craft_item", "Craft Item", "mdi:hammer-wrench",
+                           craft=True))
     async_add_entities(entities)
 
 
@@ -35,11 +37,12 @@ class MeText(MeEntity, TextEntity, RestoreEntity):
     _subscribe = False
 
     def __init__(self, hub: Hub, key: str, entity_id: str, name: str, icon: str,
-                 slot: int | None = None) -> None:
+                 slot: int | None = None, craft: bool = False) -> None:
         super().__init__(hub, "me", key, entity_id)
         self._attr_name = name
         self._attr_icon = icon
         self._slot = slot
+        self._craft = craft
         self._attr_native_value = ""
         if slot is not None:
             self._attr_entity_category = EntityCategory.CONFIG
@@ -57,6 +60,9 @@ class MeText(MeEntity, TextEntity, RestoreEntity):
         self._sync_hub()
 
     def _sync_hub(self) -> None:
+        if self._craft:
+            self.hub.craft_item = self._attr_native_value or ""
+            self.hub.async_notify()
         if self._slot is not None:
             self.hub.favorites[self._slot - 1] = self._attr_native_value or ""
             self.hub.async_notify()

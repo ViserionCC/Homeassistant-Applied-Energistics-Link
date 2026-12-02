@@ -9,11 +9,22 @@ Drei Geräte:
 
 | Gerät | Inhalt |
 |---|---|
-| **Minecraft ME-System** | Status, Verbindung, Item-Typen, Items gesamt, Speicher belegt, Energie, Verbrauch, Top 8 Items, Top 8 Fluids, 8 Favoriten, Suchfeld |
+| **Minecraft ME-System** | Status, Verbindung, Item-Typen, Items gesamt, Speicher belegt, Energie, Verbrauch, Top 8 Items, Top 8 Fluids, 8 Favoriten, Suchfeld, Autocrafting |
 | **Draconic Energy Core** | Status, Füllstand, Gespeichert, Kapazität, Transfer |
 | **Minecraft ME-Items** | ein Sensor pro Item (`sensor.me_item_<id>`), wird automatisch angelegt |
 
 Favoriten legst du direkt in HA über die Textfelder `text.me_favorit_1` … `_8` fest (Name oder Teil des Namens).
+
+## Autocrafting
+
+Ab Lua-Script **2.1** kannst du aus Home Assistant Crafting-Aufträge ins ME-System schicken:
+
+- im Dashboard unter **Autocrafting**: Item (Name oder Teil davon) eintragen, Menge wählen, **Auftrag starten**. Darunter stehen passende craftbare Items und die letzten Aufträge mit Status.
+- in Automationen mit dem Service `minecraft_me.craft` (`item`, `amount`, bei mehreren ME-Systemen `config_entry_id`).
+
+Der Computer fragt alle 5 Sekunden (`craftPoll`) nach neuen Aufträgen, das normale Datenpaket kommt weiter alle 30 Sekunden. Ältere Scripts (2.0) laufen unverändert weiter, nur ohne Crafting. `craftPoll = 0` schaltet das Crafting im Script ab.
+
+**Reihenfolge beim Update:** erst die Integration auf 1.3.0 aktualisieren und HA neu starten, dann das Lua-Script.
 
 ## Mehrere ME-Systeme
 
@@ -51,17 +62,19 @@ Kopiere `custom_components/minecraft_me` nach `/config/custom_components/minecra
 
 1. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „Minecraft ME“**.
    Es wird eine zufällige Webhook-ID vorgeschlagen. **Kopiere sie**, bevor du auf Absenden klickst.
-2. In [`computercraft/me_ha_bridge_v2.0.lua`](computercraft/me_ha_bridge_v2.0.lua) oben eintragen:
+2. Das Dashboard des Eintrags zeigt, solange der Computer noch keine Daten schickt, eine Karte mit einem `wget`-Befehl. Den im ComputerCraft-Computer eingeben (Strg+V fügt ein), danach `reboot`, fertig: `haUrl` und `webhookId` sind schon eingetragen. Dort gibt es das Script auch zum Herunterladen.
+
+   Von Hand: in [`me_ha_bridge.lua`](custom_components/minecraft_me/lua/me_ha_bridge.lua) oben eintragen:
    ```lua
    haUrl     = "https://dein-home-assistant.example",
    webhookId = "minecraft_me_...",
    ```
 3. Datei per Drag & Drop auf den CC-Computer mit dem ME Bridge ziehen und als Startprogramm speichern:
    ```
-   mv me_ha_bridge_v2.0.lua startup.lua
+   mv me_ha_bridge.lua startup.lua
    reboot
    ```
-4. Optional, Energy Core: [`computercraft/draconic_core_sender_v1.0.lua`](computercraft/draconic_core_sender_v1.0.lua) auf einen zweiten Computer direkt am Energy Pylon, mit Ender Modem an beiden Computern. Der Chunk muss geladen bleiben.
+4. Optional, Energy Core: [`draconic_core_sender.lua`](custom_components/minecraft_me/lua/draconic_core_sender.lua) auf einen zweiten Computer direkt am Energy Pylon, mit Ender Modem an beiden Computern. Der Chunk muss geladen bleiben.
    Steht der Core nah genug, reicht auch ein Wired Modem am Pylon, verbunden mit dem ME-Computer.
 
 ### Lokale IP-Adressen

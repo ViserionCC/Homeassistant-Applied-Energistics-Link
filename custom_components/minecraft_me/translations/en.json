@@ -35,5 +35,25 @@
         }
       }
     }
+  },
+  "services": {
+    "craft": {
+      "name": "Craft",
+      "description": "Starts an autocrafting job in the ME system. The ComputerCraft computer picks it up within a few seconds (Lua script 2.1 or newer).",
+      "fields": {
+        "config_entry_id": {
+          "name": "ME system",
+          "description": "Only needed when more than one ME system is set up."
+        },
+        "item": {
+          "name": "Item",
+          "description": "Item ID or name, part of the name is enough."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "How many to craft."
+        }
+      }
+    }
   }
 }

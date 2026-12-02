@@ -35,5 +35,25 @@
         }
       }
     }
+  },
+  "services": {
+    "craft": {
+      "name": "Craften",
+      "description": "Startet einen Autocrafting-Auftrag im ME-System. Der ComputerCraft-Computer holt ihn innerhalb weniger Sekunden ab (Lua-Script ab Version 2.1).",
+      "fields": {
+        "config_entry_id": {
+          "name": "ME-System",
+          "description": "Nur nötig, wenn mehrere ME-Systeme eingerichtet sind."
+        },
+        "item": {
+          "name": "Item",
+          "description": "Item-ID oder Name, ein Teil des Namens reicht."
+        },
+        "amount": {
+          "name": "Menge",
+          "description": "Wie viele Stück gecraftet werden sollen."
+        }
+      }
+    }
   }
 }

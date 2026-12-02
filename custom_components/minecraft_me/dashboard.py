@@ -18,6 +18,8 @@ from homeassistant.const import CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
+
+from .download import LINK_VALID, download_path
 from homeassistant.helpers.json import json_bytes, json_fragment
 
 from .const import DASHBOARD_ICON, DOMAIN, FAV_SLOTS, FLUID_N, TOP_N
@@ -71,15 +73,52 @@ async def async_setup_info(hass: HomeAssistant, hub: Hub) -> dict[str, Any] | No
         "webhook_id": entry.data[CONF_WEBHOOK_ID],
         "urls": _ha_urls(hass),
         "admins": [u.id for u in users if u.is_admin and not u.system_generated],
+        "downloads": _signed_downloads(hass, hub.entry_id),
     }
+
+
+def _signed_downloads(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
+    """Signierte Pfade für den angemeldeten Benutzer (leer, wenn keiner bekannt ist)."""
+    try:
+        from homeassistant.components.http.auth import async_sign_path  # noqa: PLC0415
+        return {name: async_sign_path(hass, download_path(entry_id, name), LINK_VALID)
+                for name in ("startup.lua", "draconic_core_sender.lua")}
+    except Exception:  # noqa: BLE001 - ohne Links geht die Karte trotzdem
+        _LOGGER.debug("Download-Links nicht signiert", exc_info=True)
+        return {}
+
+
+def _link(path: str, text: str) -> str:
+    """Neuer Tab, damit das Frontend den Link nicht als Seitenwechsel abfängt."""
+    return f'<a href="{path}" target="_blank" rel="noopener">{text}</a>'
 
 
 def setup_markdown(hub: Hub, info: dict[str, Any]) -> str:
     urls = info["urls"] or ["http://DEINE-HA-ADRESSE:8123"]
     lines = [
         "## Noch keine Daten vom ComputerCraft-Computer",
-        "Trag diese Werte oben im Lua-Script `me_ha_bridge_v2.0.lua` im Block `CONFIG` ein "
-        "und starte den Computer neu:",
+    ]
+    dl = info.get("downloads") or {}
+    if "startup.lua" in dl:
+        start = urls[0] + dl["startup.lua"]
+        lines += [
+            "**Am einfachsten:** im ComputerCraft-Computer eingeben (Strg+V fügt ein) und danach `reboot`:",
+            "",
+            "```",
+            f"wget {start} startup.lua",
+            "```",
+            "",
+            f"Oder {_link(dl['startup.lua'], 'startup.lua herunterladen')} und per Drag & Drop auf den "
+            "Computer ziehen. Die Werte unten sind darin schon eingetragen. Die Links gelten 24 Stunden.",
+        ]
+        if "draconic_core_sender.lua" in dl:
+            lines += ["", "Für den Computer am Energy Core: "
+                          + _link(dl["draconic_core_sender.lua"], "draconic_core_sender.lua")]
+        lines += ["", "**Von Hand** oben im Lua-Script im Block `CONFIG` eintragen:"]
+    else:
+        lines += ["Trag diese Werte oben im Lua-Script `me_ha_bridge.lua` im Block `CONFIG` ein "
+                  "und starte den Computer neu:"]
+    lines += [
         "",
         "```lua",
         f'  haUrl     = "{urls[0]}",',
@@ -175,6 +214,40 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
         tile(e("sensor.me_energieverbrauch", "energieverbrauch"), name="Verbrauch", color="orange"),
     ]}
 
+    craft_status = e("sensor.me_craft_status", "craft_status")
+    craft_info = "\n".join([
+        f"{{%- set s = '{craft_status}' %}}",
+        "{%- if state_attr(s, 'moeglich') == false %}",
+        "Autocrafting braucht das Lua-Script ab Version 2.1 auf dem Computer.",
+        "{%- endif %}",
+        "{%- set t = state_attr(s, 'treffer') or [] %}",
+        "{%- if t %}",
+        "**Passend:** {{ t | join(' · ') }}",
+        "{%- endif %}",
+        "{%- set jobs = state_attr(s, 'auftraege') or [] %}",
+        "{%- if jobs %}",
+        "",
+        "| Auftrag | Status |",
+        "|:--|:--|",
+        "{%- for j in jobs[:5] %}",
+        "| {{ j.amount }}× {{ j.name }} | {{ j.status }}{% if j.message %}: {{ j.message }}{% endif %} |",
+        "{%- endfor %}",
+        "{%- else %}",
+        "",
+        "{{ state_attr(s, 'craftbar') or 0 }} Items sind craftbar. "
+        "Name oder Teil davon eintragen, Menge wählen, Auftrag starten.",
+        "{%- endif %}",
+    ])
+    crafting = {"type": "grid", "cards": [
+        heading("Autocrafting", "mdi:hammer-wrench"),
+        {"type": "entities", "entities": [
+            {"entity": e("text.me_craft_item", "craft_item"), "name": "Item"},
+            {"entity": e("number.me_craft_menge", "craft_menge"), "name": "Menge"},
+            {"entity": e("button.me_craften", "craften"), "name": "Auftrag starten"},
+        ]},
+        {"type": "markdown", "content": craft_info},
+    ]}
+
     top = {"type": "grid", "cards": [
         heading("Meiste Items", "mdi:podium"),
         *ranked("top", TOP_N, lambda r: TOP_COLORS[r - 1] if r <= 3 else "blue-grey"),
@@ -234,7 +307,7 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
         ],
         "sections": [
             lager, energie, top,
-            favoriten, top_fluids, verlauf,
+            favoriten, crafting, top_fluids, verlauf,
             history("Energy Core, 24 Stunden", "mdi:chart-areaspline",
                     e("sensor.draconic_core_gespeichert", "core_gespeichert"), "Gespeichert"),
             history("Core-Transfer, 24 Stunden", "mdi:swap-vertical",
