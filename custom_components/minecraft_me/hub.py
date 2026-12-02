@@ -130,6 +130,9 @@ class Hub:
         self.craft_item = ""                       # Eingabefeld im Dashboard
         self.craft_amount = 1
 
+        # Raum für Geräte, die erst später entstehen (setzt area.py beim ersten Start)
+        self.pending_area: str | None = None
+
         # Item-Sensoren werden dynamisch angelegt (sensor.py setzt diese Felder)
         self.add_item_entities = None
         self.item_entities: dict[str, Any] = {}
@@ -370,5 +373,8 @@ class Hub:
             self.item_entities[entity.item_id] = entity
         if new and self.add_item_entities is not None:
             self.add_item_entities(new)
+            if self.pending_area:
+                from .area import assign_devices  # noqa: PLC0415 - vermeidet Import-Kreis
+                assign_devices(self.hass, self.entry_id, self.pending_area)
         for entity in self.item_entities.values():
             entity.refresh()

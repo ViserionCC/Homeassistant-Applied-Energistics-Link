@@ -13,6 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
+from .area import async_setup_area
 from .const import CONF_DASHBOARD, CONF_PREFIX, DOMAIN, ICON_DIR, LEGACY_PREFIX
 from .dashboard import async_register_dashboard, async_remove_dashboard
 from .hub import Hub, ensure_icon_dirs
@@ -58,6 +59,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MeConfigEntry) -> bool:
         local_only=False,
         allowed_methods=["POST"],
     )
+
+    async_setup_area(hass, entry, hub)
 
     @callback
     def _tick(_now) -> None:

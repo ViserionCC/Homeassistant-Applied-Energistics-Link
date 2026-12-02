@@ -36,6 +36,8 @@ Du kannst die Integration beliebig oft hinzufügen, einmal pro ME-System bzw. CC
 
 Der erste Eintrag mit Präfix `me` (und jeder Eintrag aus Version 1.0) behält die alten IDs `sensor.me_*` und `sensor.draconic_core_*`. Weitere Einträge heißen z. B. `sensor.me2_status`, `sensor.me2_core_fuellstand`, `text.me2_favorit_1`.
 
+Beim ersten Start legt jeder Eintrag die Ebene **Minecraft** und darin einen Raum mit seinem Namen an (z. B. „ATM10“) und legt seine Geräte hinein, soweit sie noch keinen Raum haben. Das passiert nur einmal: Umbenennen, Verschieben oder Löschen bleibt danach so, wie du es machst.
+
 Das automatische Dashboard wird bei jedem Öffnen neu aus den Entitäten erzeugt und ist nur lesbar. Solange der Computer noch keine Daten geschickt hat, zeigt es nur eine mittige Karte mit den Werten für `haUrl` und `webhookId`. Als `haUrl` nimmt sie die externe Adresse aus den HA-Netzwerkeinstellungen, sonst die interne (dann mit der passenden `computercraft-server.toml`-Regel). Die Webhook-ID sehen dort nur Administratoren. Du kannst es in den Optionen der Integration (**Konfigurieren**) abschalten.
 
 Mehrere Energy Cores über Ender Modems: Gib jedem Paar aus Core-Sender und ME-Computer ein eigenes `protocol` bzw. `coreProtocol`, sonst empfängt jeder ME-Computer alle Cores.
