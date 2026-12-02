@@ -71,25 +71,50 @@ def _load_icons(base: str, prefix: str) -> tuple[set[str], str]:
     return _read_index(os.path.join(base, "index.txt")) or set(), ICON_URL
 
 
-README_TEXT = """Bilder-Ordner fuer den Eintrag mit dem Praefix "{prefix}".
+EXPORTER_URL = ("https://raw.githubusercontent.com/ViserionCC/"
+                "Homeassistant-Applied-Energistics-Link/main/tools/mc_icons_export.py")
 
-Hier den Inhalt des Ordners mc_icons/{prefix}/ aus dem Export ablegen:
-  python mc_icons_export_v1.3.py "PFAD\\ZU\\INSTANZ" "PFAD\\ZU\\1.21.1.jar" --prefix {prefix}
+README_TEXT = """Bilder-Ordner fuer den Eintrag mit dem Praefix "{prefix}"
+(diese Datei schreibt die Integration bei jedem Start neu)
+
+1. Neuesten Exporter herunterladen, auf dem PC mit der Minecraft-Instanz:
+
+   wget {url}
+
+   Windows (PowerShell oder CMD):
+   curl.exe -L -o mc_icons_export.py {url}
+
+2. Einmalig Pillow installieren:
+
+   pip install pillow
+
+3. Exportieren (Instanz-Ordner und Minecraft-Client-JAR angeben):
+
+   python mc_icons_export.py "PFAD\\ZU\\INSTANZ" "PFAD\\ZU\\versions\\1.21.1\\1.21.1.jar" --prefix {prefix}
+
+4. Den Inhalt von mc_icons\\{prefix}\\ hierher kopieren (in diesen Ordner).
 
 Genutzt wird dieser Ordner, sobald hier eine index.txt liegt. Bis dahin nimmt
 die Integration den gemeinsamen Ordner www/mc_icons/ (falls vorhanden).
+Neue Bilder erkennt sie innerhalb von 5 Minuten.
 """
 
 
 def ensure_icon_dirs(base: str, prefix: str) -> bool:
-    """www/mc_icons/<präfix>/ anlegen (mit kurzer Anleitung). True, wenn www neu ist."""
+    """www/mc_icons/<präfix>/ anlegen, LIESMICH.txt aktuell halten. True, wenn www neu ist."""
     www_new = not os.path.isdir(os.path.dirname(base))
     own = os.path.join(base, prefix)
     os.makedirs(own, exist_ok=True)
+    text = README_TEXT.format(prefix=prefix, url=EXPORTER_URL)
     readme = os.path.join(own, "LIESMICH.txt")
-    if not os.path.exists(readme):
+    try:
+        with open(readme, encoding="utf-8") as file:
+            current = file.read()
+    except OSError:
+        current = None
+    if current != text:
         with open(readme, "w", encoding="utf-8") as file:
-            file.write(README_TEXT.format(prefix=prefix))
+            file.write(text)
     return www_new
 
 
@@ -209,6 +234,14 @@ class Hub:
         hits = [(item_id, name) for item_id, name in self.craftables.items()
                 if q in name.lower() or q in item_id.lower()]
         return min(hits, key=lambda h: (len(h[1]), h[1])) if hits else None
+
+    @property
+    def craftable_list(self) -> list[dict[str, Any]]:
+        """Alle craftbaren Items mit Bestand und Bild, nach Name sortiert."""
+        return sorted(
+            ({"name": name, "id": item_id, "amount": self.by_id.get(item_id, 0),
+              "icon": self.icon_url(item_id)} for item_id, name in self.craftables.items()),
+            key=lambda e: e["name"].lower())
 
     def craft_matches(self, limit: int = 8) -> list[str]:
         """Namen craftbarer Items, die zum Eingabefeld passen (Vorschläge im Dashboard)."""

@@ -19,7 +19,7 @@ Favoriten legst du direkt in HA über die Textfelder `text.me_favorit_1` … `_8
 
 Ab Lua-Script **2.1** kannst du aus Home Assistant Crafting-Aufträge ins ME-System schicken:
 
-- im Dashboard unter **Autocrafting**: Item (Name oder Teil davon) eintragen, Menge wählen, **Auftrag starten**. Darunter stehen passende craftbare Items und die letzten Aufträge mit Status.
+- im Dashboard auf der Seite **Crafting**: Item (Name oder Teil davon) eintragen, Menge wählen, **Auftrag starten**. Das Item-Feld filtert gleichzeitig die Liste aller craftbaren Items (mit Bild und Lagerbestand), daneben stehen die letzten Aufträge mit Status. Die Seite zeigt die Bedienung nur, wenn der verbundene Computer ein Script ab 2.1 hat (`binary_sensor.me_craft_moeglich`).
 - in Automationen mit dem Service `minecraft_me.craft` (`item`, `amount`, bei mehreren ME-Systemen `config_entry_id`).
 
 Der Computer fragt alle 5 Sekunden (`craftPoll`) nach neuen Aufträgen, das normale Datenpaket kommt weiter alle 30 Sekunden. Ältere Scripts (2.0) laufen unverändert weiter, nur ohne Crafting. `craftPoll = 0` schaltet das Crafting im Script ab.
@@ -96,11 +96,14 @@ Jeder Eintrag legt automatisch ein Dashboard an (siehe oben). Willst du es selbs
 
 ## Item-Icons (optional)
 
-[`tools/mc_icons_export_v1.3.py`](tools/mc_icons_export_v1.3.py) zieht die Icons aus den Mod-JARs, aus **KubeJS** (`kubejs/assets`) und aus **Resourcepacks**. Am einfachsten gibst du den ganzen Instanz-Ordner an, dazu die Minecraft-Client-JAR für die Vanilla-Items:
+[`tools/mc_icons_export.py`](tools/mc_icons_export.py) zieht die Icons aus den Mod-JARs, aus **KubeJS** (`kubejs/assets`) und aus **Resourcepacks**. Am einfachsten gibst du den ganzen Instanz-Ordner an, dazu die Minecraft-Client-JAR für die Vanilla-Items:
+
+Neueste Version herunterladen (Windows: `curl.exe -L -o mc_icons_export.py URL`):
 
 ```
+wget https://raw.githubusercontent.com/ViserionCC/Homeassistant-Applied-Energistics-Link/main/tools/mc_icons_export.py
 pip install pillow
-python mc_icons_export_v1.3.py "PFAD\ZU\DEINER\INSTANZ" "PFAD\ZU\versions\1.21.1\1.21.1.jar"
+python mc_icons_export.py "PFAD\ZU\DEINER\INSTANZ" "PFAD\ZU\versions\1.21.1\1.21.1.jar"
 ```
 
 Den erzeugten Ordner `mc_icons` nach `/config/www/mc_icons` kopieren. Die Integration erkennt ihn innerhalb von 5 Minuten.
@@ -112,7 +115,7 @@ Items ohne Icon zeigt das Dashboard mit einem normalen Würfel-Symbol. Welche It
 Laufen deine ME-Systeme in unterschiedlichen Modpacks, bekommt jeder Eintrag seinen eigenen Bilder-Ordner. Gib dazu beim Export das Präfix des Eintrags an:
 
 ```
-python mc_icons_export_v1.3.py "PFAD\ZU\MODPACK2" "PFAD\ZU\1.21.1.jar" --prefix me2
+python mc_icons_export.py "PFAD\ZU\MODPACK2" "PFAD\ZU\1.21.1.jar" --prefix me2
 ```
 
 Die Bilder landen in `mc_icons/me2/`, nach dem Kopieren also in `/config/www/mc_icons/me2/`. Diesen Ordner legt die Integration für jeden Eintrag selbst an, mit einer `LIESMICH.txt` und dem passenden Export-Befehl. Ein Eintrag nutzt seinen eigenen Ordner, sobald dort eine `index.txt` liegt, sonst den gemeinsamen Ordner `/config/www/mc_icons/`. Startest du das Script ohne Argumente, fragt es nach dem Präfix (leer = gemeinsam).

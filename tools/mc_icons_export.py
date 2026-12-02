@@ -5,7 +5,7 @@ Zieht die Item-Icons aus der Minecraft-JAR, allen Mod-JARs, KubeJS und
 Resourcepacks heraus, damit das Home-Assistant-Dashboard sie anzeigen kann.
 
 Aufruf:
-  python mc_icons_export_v1.3.py <Pfad> [<Pfad> ...] [--prefix me2]
+  python mc_icons_export.py <Pfad> [<Pfad> ...] [--prefix me2]
   (oder Ordner/JARs einfach auf die Datei ziehen, oder ohne Argumente starten)
 
   --prefix: Praefix eines Eintrags der Integration. Die Bilder landen dann in

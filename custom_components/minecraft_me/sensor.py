@@ -104,6 +104,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [MeSensor(hub, *spec) for spec in SPECS]
     entities.append(MeListSensor(hub, "items"))
     entities.append(MeListSensor(hub, "fluids"))
+    entities.append(CraftableListSensor(hub))
     entities += [RankSensor(hub, "top", r) for r in range(1, TOP_N + 1)]
     entities += [RankSensor(hub, "fluid", r) for r in range(1, FLUID_N + 1)]
     entities += [FavoriteSensor(hub, i) for i in range(1, FAV_SLOTS + 1)]
@@ -180,6 +181,26 @@ class MeListSensor(MeEntity, SensorEntity):
         if self._what == "items":
             return {"gesamt": h.total, "craftbar": h.craftable, "items": h.items}
         return {"gesamt_mb": sum(f["amount"] for f in h.fluids), "fluids": h.fluids}
+
+
+class CraftableListSensor(MeEntity, SensorEntity):
+    """Alle craftbaren Items (für die Crafting-Seite, nicht in der Datenbank)."""
+
+    _unrecorded_attributes = frozenset({"items"})
+    _attr_name = "Craftbare Items"
+    _attr_icon = "mdi:hammer-wrench"
+    _attr_native_unit_of_measurement = "Items"
+
+    def __init__(self, hub: Hub) -> None:
+        super().__init__(hub, "me", "craftbar", "sensor.me_craftbar")
+
+    @property
+    def native_value(self) -> int:
+        return len(self.hub.craftables)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"items": self.hub.craftable_list}
 
 
 class RankSensor(MeEntity, SensorEntity):

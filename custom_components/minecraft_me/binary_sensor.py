@@ -13,7 +13,7 @@ from .entity import MeEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: MeConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    async_add_entities([MeConnected(entry.runtime_data)])
+    async_add_entities([MeConnected(entry.runtime_data), CraftPossible(entry.runtime_data)])
 
 
 class MeConnected(MeEntity, BinarySensorEntity):
@@ -28,3 +28,21 @@ class MeConnected(MeEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         return self.hub.connected
+
+
+class CraftPossible(MeEntity, BinarySensorEntity):
+    """An, wenn der verbundene Computer ein Lua-Script mit Autocrafting (ab 2.1) hat."""
+
+    _attr_name = "Crafting möglich"
+    _attr_icon = "mdi:hammer-wrench"
+
+    def __init__(self, hub) -> None:
+        super().__init__(hub, "me", "craft_moeglich", "binary_sensor.me_craft_moeglich")
+
+    @property
+    def is_on(self) -> bool:
+        return self.hub.connected and self.hub.can_craft
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"lua_version": self.hub.version}

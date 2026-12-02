@@ -30,6 +30,14 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 LOVELACE = "lovelace"
+
+# Ab HA 2025.11 kann eine Karte nur den Entity-Teil des Namens zeigen (ohne Gerätenamen davor)
+try:
+    from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
+    ITEM_NAME: dict[str, Any] = (
+        {"name": {"type": "entity"}} if (MAJOR_VERSION, MINOR_VERSION) >= (2025, 11) else {})
+except ImportError:  # pragma: no cover
+    ITEM_NAME = {}
 TOP_COLORS = ["amber", "grey", "deep-orange"]
 
 
@@ -177,7 +185,7 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
         cards = []
         for r in range(1, n + 1):
             ent = e(f"sensor.me_{what}_{r:02d}", f"{what}_{r:02d}")
-            cards.append(tile(ent, show_entity_picture=True, color=color_fn(r),
+            cards.append(tile(ent, show_entity_picture=True, color=color_fn(r), **ITEM_NAME,
                               visibility=[{"condition": "numeric_state", "entity": ent, "above": 0}]))
         return cards
 
@@ -215,38 +223,78 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
     ]}
 
     craft_status = e("sensor.me_craft_status", "craft_status")
-    craft_info = "\n".join([
-        f"{{%- set s = '{craft_status}' %}}",
-        "{%- if state_attr(s, 'moeglich') == false %}",
-        "Autocrafting braucht das Lua-Script ab Version 2.1 auf dem Computer.",
-        "{%- endif %}",
-        "{%- set t = state_attr(s, 'treffer') or [] %}",
-        "{%- if t %}",
-        "**Passend:** {{ t | join(' · ') }}",
-        "{%- endif %}",
-        "{%- set jobs = state_attr(s, 'auftraege') or [] %}",
+    craft_item = e("text.me_craft_item", "craft_item")
+    craftbar = e("sensor.me_craftbar", "craftbar")
+    craft_ok = e("binary_sensor.me_craft_moeglich", "craft_moeglich")
+    craft_on = [{"condition": "state", "entity": craft_ok, "state": "on"}]
+    craft_off = [{"condition": "state", "entity": craft_ok, "state_not": "on"}]
+
+    craft_jobs = "\n".join([
+        f"{{%- set jobs = state_attr('{craft_status}', 'auftraege') or [] %}}",
         "{%- if jobs %}",
-        "",
         "| Auftrag | Status |",
         "|:--|:--|",
-        "{%- for j in jobs[:5] %}",
+        "{%- for j in jobs %}",
         "| {{ j.amount }}× {{ j.name }} | {{ j.status }}{% if j.message %}: {{ j.message }}{% endif %} |",
         "{%- endfor %}",
         "{%- else %}",
-        "",
-        "{{ state_attr(s, 'craftbar') or 0 }} Items sind craftbar. "
-        "Name oder Teil davon eintragen, Menge wählen, Auftrag starten.",
+        "Noch keine Aufträge.",
         "{%- endif %}",
     ])
-    crafting = {"type": "grid", "cards": [
-        heading("Autocrafting", "mdi:hammer-wrench"),
-        {"type": "entities", "entities": [
-            {"entity": e("text.me_craft_item", "craft_item"), "name": "Item"},
-            {"entity": e("number.me_craft_menge", "craft_menge"), "name": "Menge"},
-            {"entity": e("button.me_craften", "craften"), "name": "Auftrag starten"},
-        ]},
-        {"type": "markdown", "content": craft_info},
-    ]}
+    craft_list = "\n".join([
+        f"{{%- set items = state_attr('{craftbar}', 'items') or [] %}}",
+        f"{{%- set q = states('{craft_item}') | lower | trim %}}",
+        "{%- set q = '' if q in ['unknown', 'unavailable'] else q %}",
+        "{%- set ns = namespace(n=0) %}",
+        "| Item | Im Lager |",
+        "|:--|--:|",
+        "{%- for i in items if q == '' or q in (i.name | lower) or q in (i.id | lower) %}",
+        "{%- set ns.n = ns.n + 1 %}",
+        "| {% if i.icon %}<img src=\"{{ i.icon }}\" width=\"24\" height=\"24\">"
+        "{% else %}<ha-icon icon=\"mdi:cube-outline\"></ha-icon>{% endif %} "
+        "{{ i.name }} | {{ '{:,}'.format(i.amount | int) | replace(',', '.') }} |",
+        "{%- endfor %}",
+        "",
+        "{{ ns.n }} von {{ items | count }} craftbaren Items",
+    ])
+    craft_unavailable = "\n".join([
+        "## Crafting gerade nicht möglich",
+        f"{{%- set v = state_attr('{craft_ok}', 'lua_version') %}}",
+        f"{{%- if not is_state('{verbunden}', 'on') %}}",
+        "Der ComputerCraft-Computer ist nicht verbunden.",
+        "{%- else %}",
+        "Auf dem Computer läuft das Lua-Script {{ v or '(unbekannte Version)' }}. "
+        "Autocrafting braucht Version 2.1 oder neuer: das neue Script über die Einrichtung "
+        "herunterladen oder aus dem Repository kopieren und den Computer neu starten.",
+        "{%- endif %}",
+    ])
+
+    crafting = {
+        "title": "Crafting", "path": "crafting", "icon": "mdi:hammer-wrench",
+        "type": "sections", "max_columns": 3,
+        "sections": [
+            {"type": "grid", "column_span": 3, "visibility": craft_off, "cards": [
+                {"type": "markdown", "content": craft_unavailable},
+            ]},
+            {"type": "grid", "visibility": craft_on, "cards": [
+                heading("Auftrag", "mdi:hammer-wrench"),
+                {"type": "entities", "entities": [
+                    {"entity": craft_item, "name": "Item (filtert auch die Liste)"},
+                    {"entity": e("number.me_craft_menge", "craft_menge"), "name": "Menge"},
+                    {"entity": e("button.me_craften", "craften"), "name": "Auftrag starten"},
+                ]},
+                {"type": "markdown",
+                 "content": ("Name oder Teil davon eintragen. Passen mehrere Items, gewinnt ein exakter "
+                             "Treffer, sonst der kürzeste Name.")},
+                heading("Letzte Aufträge", "mdi:history", heading_style="subtitle"),
+                {"type": "markdown", "content": craft_jobs},
+            ]},
+            {"type": "grid", "column_span": 2, "visibility": craft_on, "cards": [
+                heading("Craftbare Items", "mdi:format-list-bulleted"),
+                {"type": "markdown", "content": craft_list},
+            ]},
+        ],
+    }
 
     top = {"type": "grid", "cards": [
         heading("Meiste Items", "mdi:podium"),
@@ -258,7 +306,7 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
         {"type": "markdown",
          "content": "Noch keine Favoriten festgelegt. Trag sie im Tab **Alle Items** ein.",
          "visibility": [{"condition": "state", "entity": f, "state": "unavailable"} for f in favs]},
-        *[tile(f, show_entity_picture=True, color="amber",
+        *[tile(f, show_entity_picture=True, color="amber", **ITEM_NAME,
                visibility=[{"condition": "state", "entity": f, "state_not": "unavailable"}]) for f in favs],
     ]}
 
@@ -307,7 +355,7 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
         ],
         "sections": [
             lager, energie, top,
-            favoriten, crafting, top_fluids, verlauf,
+            favoriten, top_fluids, verlauf,
             history("Energy Core, 24 Stunden", "mdi:chart-areaspline",
                     e("sensor.draconic_core_gespeichert", "core_gespeichert"), "Gespeichert"),
             history("Core-Transfer, 24 Stunden", "mdi:swap-vertical",
@@ -362,7 +410,7 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
         ],
     }
 
-    return {"title": hub.title, "views": [uebersicht, alle_items]}
+    return {"title": hub.title, "views": [uebersicht, alle_items, crafting]}
 
 
 # ---------- Einbindung in Lovelace ----------
@@ -386,7 +434,7 @@ class MeDashboard(LovelaceConfig):
         return "yaml"
 
     async def async_get_info(self) -> dict[str, Any]:
-        return {"mode": "yaml", "views": 2}
+        return {"mode": "yaml", "views": 3}
 
     async def _build(self) -> dict[str, Any]:
         try:
