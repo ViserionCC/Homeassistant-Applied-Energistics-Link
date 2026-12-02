@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from typing import Any
@@ -30,12 +31,25 @@ def _num(value: Any) -> float:
         return 0.0
 
 
-def _read_index(path: str) -> set[str]:
+def _read_index(path: str) -> set[str] | None:
+    """Inhalt von index.txt, oder None, wenn es die Datei nicht gibt."""
     try:
         with open(path, encoding="utf-8") as file:
             return {line.strip() for line in file if line.strip()}
     except OSError:
-        return set()
+        return None
+
+
+def _load_icons(base: str, prefix: str) -> tuple[set[str], str]:
+    """Eigener Ordner mc_icons/<präfix>/ hat Vorrang vor dem gemeinsamen mc_icons/.
+
+    Erkannt wird der eigene Ordner an seiner index.txt (Mod-Ordner wie
+    mc_icons/minecraft/ haben keine).
+    """
+    own = _read_index(os.path.join(base, prefix, "index.txt"))
+    if own is not None:
+        return own, f"{ICON_URL}/{prefix}"
+    return _read_index(os.path.join(base, "index.txt")) or set(), ICON_URL
 
 
 class Hub:
@@ -65,6 +79,7 @@ class Hub:
 
         self.favorites: list[str] = [""] * FAV_SLOTS
         self.icon_index: set[str] = set()
+        self.icon_base = ICON_URL
         self._icon_loaded = 0.0
 
         # Item-Sensoren werden dynamisch angelegt (sensor.py setzt diese Felder)
@@ -109,7 +124,7 @@ class Hub:
             return None
         rel = ("_fluids/" if fluid else "") + item_id.replace(":", "/", 1)
         if rel in self.icon_index:
-            return f"{ICON_URL}/{rel}.png"
+            return f"{self.icon_base}/{rel}.png"
         return None
 
     def resolve_favorite(self, query: str) -> dict[str, Any] | None:
@@ -176,8 +191,10 @@ class Hub:
         self.core = core if isinstance(core, dict) else None
 
         if time.monotonic() - self._icon_loaded > ICON_RELOAD or self._icon_loaded == 0:
-            path = self.hass.config.path(*ICON_DIR, "index.txt")
-            self.icon_index = await self.hass.async_add_executor_job(_read_index, path)
+            base = self.hass.config.path(*ICON_DIR)
+            self.icon_index, self.icon_base = await self.hass.async_add_executor_job(
+                _load_icons, base, self.prefix
+            )
             self._icon_loaded = time.monotonic()
 
         # Bild-URL nur, wenn das Icon wirklich existiert (sonst zeigt das Dashboard ein Symbol)

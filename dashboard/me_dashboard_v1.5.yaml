@@ -6,7 +6,7 @@
 #  Aufbau: Die Bereiche stehen in Reihen zu je drei, jede Reihe ist
 #  gleich hoch, damit keine Lücken entstehen.
 #
-#  Icons: Ordner "mc_icons" aus tools/mc_icons_export_v1.2.py nach /config/www/ kopieren.
+#  Icons: Ordner "mc_icons" aus tools/mc_icons_export_v1.3.py nach /config/www/ kopieren.
 #  Ohne Icons zeigen die Kacheln einfach ihr normales Symbol.
 # ============================================================
 title: Minecraft ME

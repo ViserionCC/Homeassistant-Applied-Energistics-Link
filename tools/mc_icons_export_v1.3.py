@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """
-Minecraft Icon Export v1.2
+Minecraft Icon Export v1.3
 Zieht die Item-Icons aus der Minecraft-JAR, allen Mod-JARs, KubeJS und
 Resourcepacks heraus, damit das Home-Assistant-Dashboard sie anzeigen kann.
 
 Aufruf:
-  python mc_icons_export_v1.2.py <Pfad> [<Pfad> ...]
+  python mc_icons_export_v1.3.py <Pfad> [<Pfad> ...] [--prefix me2]
   (oder Ordner/JARs einfach auf die Datei ziehen, oder ohne Argumente starten)
+
+  --prefix: Praefix eines Eintrags der Integration. Die Bilder landen dann in
+  mc_icons/<praefix>/ und gelten nur fuer diesen Eintrag (z. B. anderes Modpack).
+  Ohne --prefix: gemeinsamer Ordner fuer alle Eintraege.
 
 Pfade:
   - am einfachsten der ganze Instanz-Ordner (enthaelt mods, kubejs, resourcepacks)
@@ -42,7 +46,7 @@ try:
 except ImportError:
     Image = None
 
-VERSION = "1.2"
+VERSION = "1.3"
 OUT = Path(__file__).resolve().parent / "mc_icons"
 CANVAS = 64   # Bildgroesse
 INNER = 48    # Platz fuer das Item (Rand fuer runde Kacheln)
@@ -298,9 +302,29 @@ def find_items():
     return items
 
 
+PREFIX_RE = re.compile(r"[a-z][a-z0-9_]{0,29}")
+
+
+def parse_args(argv):
+    """Pfade und optional --prefix NAME (bzw. -p NAME / --prefix=NAME)."""
+    paths, prefix, i = [], None, 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--prefix", "-p") and i + 1 < len(argv):
+            prefix, i = argv[i + 1], i + 2
+            continue
+        if a.startswith("--prefix="):
+            prefix = a.split("=", 1)[1]
+        else:
+            paths.append(a)
+        i += 1
+    return paths, prefix
+
+
 def main():
+    global OUT
     print(f"Minecraft Icon Export v{VERSION}\n")
-    paths = sys.argv[1:]
+    paths, prefix = parse_args(sys.argv[1:])
     if not paths:
         print("Pfade eingeben (Instanz-Ordner oder mods/kubejs/resourcepacks, Minecraft-JAR ...),")
         print("leere Zeile = Start:")
@@ -309,9 +333,20 @@ def main():
             if not line:
                 break
             paths.append(line)
+        if paths and prefix is None:
+            print("\nPraefix der Integration fuer einen eigenen Bilder-Ordner (z. B. me2),")
+            prefix = input("leer = gemeinsamer Ordner fuer alle: ").strip()
     if not paths:
         print("Keine Pfade angegeben.")
         return
+    prefix = (prefix or "").strip().lower()
+    if prefix:
+        if not PREFIX_RE.fullmatch(prefix):
+            print(f"Ungueltiges Praefix: {prefix!r} (Kleinbuchstaben, Zahlen, _)")
+            return
+        # mc_icons/<praefix>/... -> /config/www/mc_icons/<praefix>/
+        OUT = OUT / prefix
+        print(f"Eigener Bilder-Ordner fuer Praefix '{prefix}'\n")
 
     jars, asset_dirs = collect_sources(paths)
     print(f"Durchsuche {len(jars)} JAR/ZIP-Dateien und {len(asset_dirs)} assets-Ordner ...")
@@ -383,7 +418,8 @@ def main():
         print("\nTipp: Den ganzen Instanz-Ordner angeben, dann kommen auch KubeJS und Resourcepacks mit.")
     if Image is None:
         print("\nTipp: 'pip install pillow' fuer scharfe Icons mit Rand.")
-    print("\nJetzt den Ordner 'mc_icons' nach /config/www/mc_icons kopieren.")
+    print("\nJetzt den Ordner 'mc_icons' nach /config/www/mc_icons kopieren"
+          + (f" (landet dann in /config/www/mc_icons/{prefix})." if prefix else "."))
 
 
 if __name__ == "__main__":
