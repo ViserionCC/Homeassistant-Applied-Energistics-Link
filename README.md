@@ -81,14 +81,16 @@ Jeder Eintrag legt automatisch ein Dashboard an (siehe oben). Willst du es selbs
 
 ## Item-Icons (optional)
 
-[`tools/mc_icons_export_v1.1.py`](tools/mc_icons_export_v1.1.py) zieht die Icons aus deinen Mod-JARs:
+[`tools/mc_icons_export_v1.2.py`](tools/mc_icons_export_v1.2.py) zieht die Icons aus den Mod-JARs, aus **KubeJS** (`kubejs/assets`) und aus **Resourcepacks**. Am einfachsten gibst du den ganzen Instanz-Ordner an, dazu die Minecraft-Client-JAR für die Vanilla-Items:
 
 ```
 pip install pillow
-python mc_icons_export_v1.1.py "PFAD\ZU\mods" "PFAD\ZU\versions\1.21.1\1.21.1.jar"
+python mc_icons_export_v1.2.py "PFAD\ZU\DEINER\INSTANZ" "PFAD\ZU\versions\1.21.1\1.21.1.jar"
 ```
 
 Den erzeugten Ordner `mc_icons` nach `/config/www/mc_icons` kopieren. Die Integration erkennt ihn innerhalb von 5 Minuten.
+
+Items ohne Icon zeigt das Dashboard mit einem normalen Würfel-Symbol. Welche Items keine Textur haben, steht nach dem Export in `mc_icons/fehlend.txt`. Das sind meist Items, die eine Mod erst im Spiel zeichnet.
 
 ## Sicherheit
 

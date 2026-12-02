@@ -6,7 +6,7 @@
 #  Aufbau: Die Bereiche stehen in Reihen zu je drei, jede Reihe ist
 #  gleich hoch, damit keine Lücken entstehen.
 #
-#  Icons: Ordner "mc_icons" aus mc_icons_export nach /config/www/ kopieren.
+#  Icons: Ordner "mc_icons" aus tools/mc_icons_export_v1.2.py nach /config/www/ kopieren.
 #  Ohne Icons zeigen die Kacheln einfach ihr normales Symbol.
 # ============================================================
 title: Minecraft ME
@@ -401,7 +401,7 @@ views:
               |:--|--:|
               {%- for i in items if q == '' or q in (i.name | lower) or q in (i.id | lower) %}
               {%- set ns.n = ns.n + 1 %}
-              | {% if icons %}<img src="/local/mc_icons/{{ i.id | replace(':', '/') }}.png" width="24" height="24"> {% endif %}{{ i.name }} | {{ '{:,}'.format(i.amount | int) | replace(',', '.') }} |
+              | {% if icons %}{% if i.icon %}<img src="{{ i.icon }}" width="24" height="24">{% else %}<ha-icon icon="mdi:cube-outline"></ha-icon>{% endif %} {% endif %}{{ i.name }} | {{ '{:,}'.format(i.amount | int) | replace(',', '.') }} |
               {%- endfor %}
 
               {{ ns.n }} {{ 'Item' if ns.n == 1 else 'Items' }}

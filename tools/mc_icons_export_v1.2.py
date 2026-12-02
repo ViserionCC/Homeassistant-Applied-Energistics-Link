@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 """
-Minecraft Icon Export v1.1
-Zieht die Item-Icons aus der Minecraft-JAR und allen Mod-JARs heraus,
-damit das Home-Assistant-Dashboard sie anzeigen kann.
+Minecraft Icon Export v1.2
+Zieht die Item-Icons aus der Minecraft-JAR, allen Mod-JARs, KubeJS und
+Resourcepacks heraus, damit das Home-Assistant-Dashboard sie anzeigen kann.
 
 Aufruf:
-  python mc_icons_export_v1.1.py <Pfad> [<Pfad> ...]
+  python mc_icons_export_v1.2.py <Pfad> [<Pfad> ...]
   (oder Ordner/JARs einfach auf die Datei ziehen, oder ohne Argumente starten)
 
 Pfade:
-  - der "mods"-Ordner deiner Instanz
+  - am einfachsten der ganze Instanz-Ordner (enthaelt mods, kubejs, resourcepacks)
+  - oder einzeln: "mods"-Ordner, "kubejs"-Ordner, "resourcepacks"-Ordner
   - die Minecraft-CLIENT-JAR deiner Version (z. B. versions/1.21.1/1.21.1.jar)
-  Ordner werden rekursiv nach .jar-Dateien durchsucht.
+  Ordner werden rekursiv nach .jar/.zip-Dateien und "assets"-Ordnern durchsucht.
+  Reihenfolge: Minecraft/Mods zuerst, dann KubeJS und Resourcepacks. Letztere
+  ueberschreiben also Texturen, genau wie im Spiel.
 
 Ergebnis:
   Ordner "mc_icons" neben diesem Script -> nach /config/www/mc_icons in
   Home Assistant kopieren. Enthaelt auch Fluid-Icons (_fluids) und eine
-  index.txt, an der das Lua-Script erkennt, welche Icons es gibt.
+  index.txt, an der die Integration erkennt, welche Icons es gibt. Items ohne
+  Icon zeigt das Dashboard mit einem normalen Symbol an.
 
 Empfohlen: pip install pillow
   (schneidet animierte Texturen zu und skaliert pixelgenau, mit Rand,
@@ -38,17 +42,20 @@ try:
 except ImportError:
     Image = None
 
-VERSION = "1.1"
+VERSION = "1.2"
 OUT = Path(__file__).resolve().parent / "mc_icons"
 CANVAS = 64   # Bildgroesse
 INNER = 48    # Platz fuer das Item (Rand fuer runde Kacheln)
 RX = re.compile(r"^assets/([^/]+)/(textures|models|items)/(.+)$")
+SKIP_DIRS = {"mc_icons", ".git", "saves", "logs", "crash-reports", "screenshots", "backups",
+             "libraries", "natives", "shaderpacks"}
 
 # Bevorzugte Textur-Schluessel (Items zuerst, dann typische Block-Seiten)
 PRIO = ["layer0", "all", "side", "front", "top", "end", "particle", "texture",
         "cross", "plant", "pattern", "wool", "torch", "rail", "fan", "bottom"]
 
-files = {}   # (art, namespace, pfad) -> (jar, eintrag)
+files = {}        # (art, namespace, pfad) -> (jar oder None, eintrag bzw. Datei)
+loose_keys = set()  # Schluessel, die aus losen assets-Ordnern stammen (KubeJS, Resourcepacks)
 _zips = {}
 
 
@@ -68,30 +75,67 @@ def blank_png(w=16, h=16):
 BLANK = blank_png()
 
 
-def collect_jars(paths):
-    jars = []
+def _walk(root, jars, asset_dirs):
+    """Sucht .jar/.zip-Dateien und assets-Ordner (z. B. kubejs/assets)."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        d = Path(dirpath)
+        if d.name == "assets" and d.parent != d:
+            asset_dirs.append(d)
+            dirnames[:] = []          # Inhalt wird spaeter direkt gelesen
+            continue
+        dirnames[:] = sorted(n for n in dirnames if n not in SKIP_DIRS)
+        for f in sorted(filenames):
+            if f.lower().endswith((".jar", ".zip")):
+                jars.append(d / f)
+
+
+def collect_sources(paths):
+    jars, asset_dirs = [], []
     for p in paths:
         p = Path(p.strip().strip('"')).expanduser()
         if p.is_file() and p.suffix.lower() in (".jar", ".zip"):
             jars.append(p)
         elif p.is_dir():
-            jars += sorted(x for x in p.rglob("*")
-                           if x.is_file() and x.suffix.lower() in (".jar", ".zip"))
+            if p.name == "assets":
+                asset_dirs.append(p)
+            else:
+                _walk(p, jars, asset_dirs)
         else:
             print(f"  ! Nicht gefunden: {p}")
-    return jars
+    return jars, asset_dirs
 
 
-def index(jars):
-    for jar in jars:
+def _is_override(path):
+    """KubeJS und Resourcepacks sollen Mods ueberschreiben (wie im Spiel)."""
+    parts = {x.lower() for x in Path(path).parts}
+    return "kubejs" in parts or "resourcepacks" in parts
+
+
+def index(jars, asset_dirs):
+    # zuerst normale JARs, dann Resourcepack-ZIPs, dann lose Ordner
+    ordered = sorted(jars, key=_is_override)
+    for jar in ordered:
         try:
             with zipfile.ZipFile(jar) as z:
                 for name in z.namelist():
                     m = RX.match(name)
                     if m:
-                        files[(m.group(2), m.group(1), m.group(3))] = (jar, name)
+                        key = (m.group(2), m.group(1), m.group(3))
+                        files[key] = (jar, name)
+                        if _is_override(jar):
+                            loose_keys.add(key)
         except (zipfile.BadZipFile, OSError):
             continue
+    for adir in asset_dirs:
+        for f in adir.rglob("*"):
+            if not f.is_file():
+                continue
+            rel = "assets/" + f.relative_to(adir).as_posix()
+            m = RX.match(rel)
+            if m:
+                key = (m.group(2), m.group(1), m.group(3))
+                files[key] = (None, f)
+                loose_keys.add(key)
 
 
 def read(art, ns, path):
@@ -99,10 +143,12 @@ def read(art, ns, path):
     if not ref:
         return None
     jar, member = ref
-    z = _zips.get(jar)
-    if z is None:
-        z = _zips[jar] = zipfile.ZipFile(jar)
     try:
+        if jar is None:
+            return member.read_bytes()
+        z = _zips.get(jar)
+        if z is None:
+            z = _zips[jar] = zipfile.ZipFile(jar)
         return z.read(member)
     except (KeyError, OSError, zipfile.BadZipFile):
         return None
@@ -192,8 +238,10 @@ def icon_for(ns, name):
     t = pick_texture(model_textures(model_rl))
     data = texture_png(t) if t else None
     if data is None:
+        # Fallback: Texturen mit dem Item-Namen (KubeJS erzeugt Modelle erst im Spiel)
         for cand in (f"{ns}:item/{name}", f"{ns}:block/{name}",
-                     f"{ns}:block/{name}_side", f"{ns}:block/{name}_front"):
+                     f"{ns}:block/{name}_side", f"{ns}:block/{name}_front",
+                     f"{ns}:item/{name}/{name}", f"{ns}:{name}"):
             data = texture_png(cand)
             if data:
                 break
@@ -225,13 +273,37 @@ def process(data):
 
 
 FLUID_TEX = re.compile(r"^(?:block|fluid|fluids|block/fluid|block/fluids)/([a-z0-9_.-]+)_still\.png$")
+ITEM_TEX = re.compile(r"^item/([a-z0-9_.-]+)\.png$")
+BLOCK_TEX = re.compile(r"^block/([a-z0-9_.-]+)\.png$")
+
+
+def find_items():
+    items = set()
+    for key in files:
+        art, ns, path = key
+        if art == "models" and path.startswith("item/") and path.count("/") == 1 and path.endswith(".json"):
+            items.add((ns, path[5:-5]))
+        elif art == "items" and "/" not in path and path.endswith(".json"):
+            items.add((ns, path[:-5]))
+        elif art == "textures":
+            # Items ohne Modell-Datei: Mods mit Code-Modellen und KubeJS
+            m = ITEM_TEX.match(path)
+            if m:
+                items.add((ns, m.group(1)))
+            elif key in loose_keys:
+                # Bloecke nur aus KubeJS/Resourcepacks, sonst gaebe es tausende Seitentexturen
+                m = BLOCK_TEX.match(path)
+                if m:
+                    items.add((ns, m.group(1)))
+    return items
 
 
 def main():
     print(f"Minecraft Icon Export v{VERSION}\n")
     paths = sys.argv[1:]
     if not paths:
-        print("Pfade eingeben (mods-Ordner, Minecraft-JAR ...), leere Zeile = Start:")
+        print("Pfade eingeben (Instanz-Ordner oder mods/kubejs/resourcepacks, Minecraft-JAR ...),")
+        print("leere Zeile = Start:")
         while True:
             line = input("> ").strip()
             if not line:
@@ -241,24 +313,21 @@ def main():
         print("Keine Pfade angegeben.")
         return
 
-    jars = collect_jars(paths)
-    print(f"Durchsuche {len(jars)} JAR-Dateien ...")
-    index(jars)
+    jars, asset_dirs = collect_sources(paths)
+    print(f"Durchsuche {len(jars)} JAR/ZIP-Dateien und {len(asset_dirs)} assets-Ordner ...")
+    for d in asset_dirs:
+        print(f"  + {d}")
+    index(jars, asset_dirs)
 
-    items = set()
-    for (art, ns, path) in files:
-        if art == "models" and path.startswith("item/") and path.count("/") == 1 and path.endswith(".json"):
-            items.add((ns, path[5:-5]))
-        elif art == "items" and "/" not in path and path.endswith(".json"):
-            items.add((ns, path[:-5]))
-
+    items = find_items()
     if not items:
-        print("Keine Item-Modelle gefunden. Stimmen die Pfade?")
+        print("Keine Items gefunden. Stimmen die Pfade?")
         return
 
     ok = miss = 0
     icon_list = []
     item_png = {}
+    missing = {}
     for ns, name in sorted(items):
         data = icon_for(ns, name)
         target = OUT / ns / f"{name}.png"
@@ -270,7 +339,9 @@ def main():
             icon_list.append(f"{ns}/{name}")
             ok += 1
         else:
-            target.write_bytes(BLANK)   # Platzhalter, damit die Liste kein kaputtes Bild zeigt
+            # Platzhalter nur fuer alte Dashboards; neue zeigen ein Symbol (nicht in index.txt)
+            target.write_bytes(BLANK)
+            missing.setdefault(ns, []).append(name)
             miss += 1
 
     # Fluid-Icons: bevorzugt der Eimer (water -> water_bucket), sonst die *_still-Textur
@@ -292,13 +363,24 @@ def main():
         icon_list.append(f"_fluids/{ns}/{name}")
 
     (OUT / "index.txt").write_text("\n".join(sorted(icon_list)) + "\n", encoding="utf-8")
+    if missing:
+        lines = [f"{ns}:{n}" for ns in sorted(missing) for n in sorted(missing[ns])]
+        (OUT / "fehlend.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     spaces = sorted({ns for ns, _ in items})
     print(f"\nFertig: {ok} Item-Icons, {len(fluids)} Fluid-Icons, {miss} ohne Textur")
     print(f"Mods/Namespaces: {len(spaces)}")
+    if "kubejs" in spaces:
+        print(f"KubeJS: {sum(1 for ns, _ in item_png if ns == 'kubejs')} Icons")
+    if missing:
+        print("Ohne Textur (Liste in mc_icons/fehlend.txt):")
+        for ns in sorted(missing, key=lambda n: -len(missing[n]))[:8]:
+            print(f"  {ns}: {len(missing[ns])}")
     print(f"Ausgabe: {OUT}")
     if "minecraft" not in spaces:
         print("\n! Keine Vanilla-Items gefunden: die Minecraft-CLIENT-JAR fehlt.")
+    if not asset_dirs and "kubejs" not in spaces:
+        print("\nTipp: Den ganzen Instanz-Ordner angeben, dann kommen auch KubeJS und Resourcepacks mit.")
     if Image is None:
         print("\nTipp: 'pip install pillow' fuer scharfe Icons mit Rand.")
     print("\nJetzt den Ordner 'mc_icons' nach /config/www/mc_icons kopieren.")

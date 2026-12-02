@@ -180,6 +180,12 @@ class Hub:
             self.icon_index = await self.hass.async_add_executor_job(_read_index, path)
             self._icon_loaded = time.monotonic()
 
+        # Bild-URL nur, wenn das Icon wirklich existiert (sonst zeigt das Dashboard ein Symbol)
+        for entry in self.items:
+            entry["icon"] = self.icon_url(entry["id"])
+        for entry in self.fluids:
+            entry["icon"] = self.icon_url(entry["id"], fluid=True)
+
         self._update_items()
         self.async_notify()
 
