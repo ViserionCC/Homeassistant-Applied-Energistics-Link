@@ -11,8 +11,8 @@
         },
         "data_description": {
           "name": "Used as the dashboard title and in front of the device names.",
-          "prefix": "Entity IDs are built from it, e.g. sensor.<prefix>_status. Lowercase letters, digits and _.",
-          "webhook_id": "The ME computer sends its data to /api/webhook/<ID>."
+          "prefix": "Entity IDs are built from it, e.g. prefix me2 gives sensor.me2_status. Lowercase letters, digits and _.",
+          "webhook_id": "The ME computer sends its data to /api/webhook/ followed by this ID."
         }
       }
     },

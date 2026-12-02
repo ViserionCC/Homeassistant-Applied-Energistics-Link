@@ -11,8 +11,8 @@
         },
         "data_description": {
           "name": "Erscheint als Dashboard-Titel und vor den Gerätenamen.",
-          "prefix": "Daraus werden die Entity-IDs, z. B. sensor.<präfix>_status. Kleinbuchstaben, Zahlen und _.",
-          "webhook_id": "Der ME-Computer schickt seine Daten an /api/webhook/<ID>."
+          "prefix": "Daraus werden die Entity-IDs, z. B. ergibt das Präfix me2 sensor.me2_status. Kleinbuchstaben, Zahlen und _.",
+          "webhook_id": "Der ME-Computer schickt seine Daten an /api/webhook/ und dahinter diese ID."
         }
       }
     },
