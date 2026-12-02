@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Minecraft ME",
+        "description": "Jedes ME-System bekommt einen eigenen Eintrag mit eigenem Präfix und eigenem Dashboard. Kopiere die Webhook-ID in das Lua-Script auf dem ME-Computer (Zeile webhookId).",
+        "data": {
+          "name": "Name",
+          "prefix": "Präfix der Entity-IDs",
+          "webhook_id": "Webhook-ID"
+        },
+        "data_description": {
+          "name": "Erscheint als Dashboard-Titel und vor den Gerätenamen.",
+          "prefix": "Daraus werden die Entity-IDs, z. B. sensor.<präfix>_status. Kleinbuchstaben, Zahlen und _.",
+          "webhook_id": "Der ME-Computer schickt seine Daten an /api/webhook/<ID>."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Bitte einen Namen eingeben.",
+      "invalid_prefix": "Das Präfix muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Zahlen und _ enthalten (max. 30 Zeichen).",
+      "prefix_taken": "Dieses Präfix wird schon verwendet oder überschneidet sich mit einem anderen Eintrag.",
+      "invalid_id": "Die Webhook-ID muss mindestens 8 Zeichen lang sein und darf nur Buchstaben, Zahlen, _ und - enthalten."
+    },
+    "abort": {
+      "already_configured": "Diese Webhook-ID ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Minecraft ME",
+        "data": {
+          "dashboard": "Eigenes Dashboard in der Seitenleiste anzeigen"
+        }
+      }
+    }
+  }
+}

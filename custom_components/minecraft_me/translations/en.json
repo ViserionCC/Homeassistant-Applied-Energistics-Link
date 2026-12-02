@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Minecraft ME",
+        "description": "Each ME system gets its own entry with its own prefix and dashboard. Copy the webhook ID into the Lua script on the ME computer (line webhookId).",
+        "data": {
+          "name": "Name",
+          "prefix": "Entity ID prefix",
+          "webhook_id": "Webhook ID"
+        },
+        "data_description": {
+          "name": "Used as the dashboard title and in front of the device names.",
+          "prefix": "Entity IDs are built from it, e.g. sensor.<prefix>_status. Lowercase letters, digits and _.",
+          "webhook_id": "The ME computer sends its data to /api/webhook/<ID>."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Please enter a name.",
+      "invalid_prefix": "The prefix must start with a lowercase letter and may only contain lowercase letters, digits and _ (max. 30 characters).",
+      "prefix_taken": "This prefix is already used or overlaps with another entry.",
+      "invalid_id": "The webhook ID must be at least 8 characters long and may only contain letters, digits, _ and -."
+    },
+    "abort": {
+      "already_configured": "This webhook ID is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Minecraft ME",
+        "data": {
+          "dashboard": "Show its own dashboard in the sidebar"
+        }
+      }
+    }
+  }
+}

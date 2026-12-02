@@ -1,0 +1,95 @@
+# Minecraft ME – Home Assistant Applied Energistics Link
+
+Bringt dein **Applied-Energistics-2-ME-System** und einen **Draconic Evolution Energy Core** als Geräte in Home Assistant.
+Ein ComputerCraft-Computer (CC:Tweaked + Advanced Peripherals ME Bridge) schickt alle 30 Sekunden ein Datenpaket an einen Webhook dieser Integration.
+
+## Was du bekommst
+
+Drei Geräte:
+
+| Gerät | Inhalt |
+|---|---|
+| **Minecraft ME-System** | Status, Verbindung, Item-Typen, Items gesamt, Speicher belegt, Energie, Verbrauch, Top 8 Items, Top 8 Fluids, 8 Favoriten, Suchfeld |
+| **Draconic Energy Core** | Status, Füllstand, Gespeichert, Kapazität, Transfer |
+| **Minecraft ME-Items** | ein Sensor pro Item (`sensor.me_item_<id>`), wird automatisch angelegt |
+
+Favoriten legst du direkt in HA über die Textfelder `text.me_favorit_1` … `_8` fest (Name oder Teil des Namens).
+
+## Mehrere ME-Systeme
+
+Du kannst die Integration beliebig oft hinzufügen, einmal pro ME-System bzw. CC-Computer. Jeder Eintrag bekommt:
+
+- einen eigenen **Namen** und ein eigenes **Präfix** für die Entity-IDs (`me`, `me2`, `me3` … werden vorgeschlagen),
+- eine eigene **Webhook-ID** (in das jeweilige Lua-Script eintragen),
+- ein eigenes **Dashboard** in der Seitenleiste unter `/minecraft-<präfix>`.
+
+Der erste Eintrag mit Präfix `me` (und jeder Eintrag aus Version 1.0) behält die alten IDs `sensor.me_*` und `sensor.draconic_core_*`. Weitere Einträge heißen z. B. `sensor.me2_status`, `sensor.me2_core_fuellstand`, `text.me2_favorit_1`.
+
+Das automatische Dashboard wird bei jedem Öffnen neu aus den Entitäten erzeugt und ist nur lesbar. Du kannst es in den Optionen der Integration (**Konfigurieren**) abschalten.
+
+Mehrere Energy Cores über Ender Modems: Gib jedem Paar aus Core-Sender und ME-Computer ein eigenes `protocol` bzw. `coreProtocol`, sonst empfängt jeder ME-Computer alle Cores.
+
+## Voraussetzungen
+
+- Minecraft mit **CC:Tweaked**, **Advanced Peripherals** (ME Bridge) und **Applied Energistics 2**
+- optional **Draconic Evolution** (Energy Core) mit einem Ender Modem
+- Home Assistant 2024.12 oder neuer, vom Minecraft-Server aus erreichbar
+
+## Installation
+
+### Über HACS
+
+1. HACS → ⋮ → **Benutzerdefinierte Repositories**
+2. URL `https://github.com/ViserionCC/Homeassistant-Applied-Energistics-Link`, Typ **Integration**
+3. „Minecraft ME“ installieren und Home Assistant neu starten
+
+### Manuell
+
+Kopiere `custom_components/minecraft_me` nach `/config/custom_components/minecraft_me` und starte Home Assistant neu.
+
+## Einrichtung
+
+1. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „Minecraft ME“**.
+   Es wird eine zufällige Webhook-ID vorgeschlagen. **Kopiere sie**, bevor du auf Absenden klickst.
+2. In [`computercraft/me_ha_bridge_v2.0.lua`](computercraft/me_ha_bridge_v2.0.lua) oben eintragen:
+   ```lua
+   haUrl     = "https://dein-home-assistant.example",
+   webhookId = "minecraft_me_...",
+   ```
+3. Datei per Drag & Drop auf den CC-Computer mit dem ME Bridge ziehen und als Startprogramm speichern:
+   ```
+   mv me_ha_bridge_v2.0.lua startup.lua
+   reboot
+   ```
+4. Optional, Energy Core: [`computercraft/draconic_core_sender_v1.0.lua`](computercraft/draconic_core_sender_v1.0.lua) auf einen zweiten Computer direkt am Energy Pylon, mit Ender Modem an beiden Computern. Der Chunk muss geladen bleiben.
+   Steht der Core nah genug, reicht auch ein Wired Modem am Pylon, verbunden mit dem ME-Computer.
+
+### Lokale IP-Adressen
+
+CC:Tweaked blockiert standardmäßig private Adressen (192.168.x.x usw.). Liegt dein HA im lokalen Netz, trage in `computercraft-server.toml` **über** dem `$private`-Block ein:
+
+```toml
+[[http.rules]]
+    host = "192.168.1.50"
+    action = "allow"
+```
+
+## Dashboard
+
+Jeder Eintrag legt automatisch ein Dashboard an (siehe oben). Willst du es selbst anpassen, gibt es die Vorlage
+[`dashboard/me_dashboard_v1.5.yaml`](dashboard/me_dashboard_v1.5.yaml) (IDs für Präfix `me`): neues Dashboard anlegen → Bearbeiten → ⋮ → **Raw-Konfigurationseditor** → Inhalt ersetzen. Nutzt nur eingebaute Karten, kein HACS-Frontend nötig.
+
+## Item-Icons (optional)
+
+[`tools/mc_icons_export_v1.1.py`](tools/mc_icons_export_v1.1.py) zieht die Icons aus deinen Mod-JARs:
+
+```
+pip install pillow
+python mc_icons_export_v1.1.py "PFAD\ZU\mods" "PFAD\ZU\versions\1.21.1\1.21.1.jar"
+```
+
+Den erzeugten Ordner `mc_icons` nach `/config/www/mc_icons` kopieren. Die Integration erkennt ihn innerhalb von 5 Minuten.
+
+## Sicherheit
+
+Die Webhook-ID ist das einzige „Passwort“: Wer sie kennt, kann Daten an diese Integration schicken (aber sonst nichts in HA steuern). Behandle sie wie ein Passwort und veröffentliche dein Lua-Script nicht mit eingetragener ID.

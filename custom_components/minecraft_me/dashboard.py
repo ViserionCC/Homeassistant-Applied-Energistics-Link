@@ -1,0 +1,273 @@
+"""Automatisches Dashboard pro Eintrag (in der Seitenleiste, nur lesbar).
+
+Das Dashboard wird bei jedem Öffnen aus den aktuellen Entity-IDs des Eintrags
+erzeugt. Wer es anpassen will, kopiert es über "Raw-Konfigurationseditor" in
+ein eigenes Dashboard und schaltet dieses hier in den Optionen ab.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components import frontend
+from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.json import json_bytes, json_fragment
+
+from .const import DASHBOARD_ICON, DOMAIN, FAV_SLOTS, FLUID_N, TOP_N
+
+if TYPE_CHECKING:
+    from .hub import Hub
+
+_LOGGER = logging.getLogger(__name__)
+
+LOVELACE = "lovelace"
+TOP_COLORS = ["amber", "grey", "deep-orange"]
+
+
+def url_path_for(prefix: str) -> str:
+    """Muss einen Bindestrich enthalten (Vorgabe von HA)."""
+    return "minecraft-" + prefix.replace("_", "-")
+
+
+# ---------- Dashboard-Inhalt ----------
+
+def build_config(hass: HomeAssistant, hub: Hub) -> dict[str, Any]:
+    reg = er.async_get(hass)
+
+    def e(legacy_id: str, key: str) -> str:
+        """Tatsächliche Entity-ID aus der Registry, sonst die erwartete."""
+        domain = legacy_id.split(".", 1)[0]
+        return reg.async_get_entity_id(domain, DOMAIN, f"{hub.entry_id}_{key}") or hub.eid(legacy_id)
+
+    status = e("sensor.me_status", "status")
+    core_status = e("sensor.draconic_core_status", "core_status")
+    items = e("sensor.me_items", "items")
+    fluids = e("sensor.me_fluids", "fluids")
+    suche = e("text.me_suche", "suche")
+    core_online = [{"condition": "state", "entity": core_status, "state": "online"}]
+
+    def tile(entity: str, **kw: Any) -> dict[str, Any]:
+        return {"type": "tile", "entity": entity, **kw}
+
+    def heading(text: str, icon: str, **kw: Any) -> dict[str, Any]:
+        return {"type": "heading", "heading": text, "icon": icon, **kw}
+
+    def ranked(what: str, n: int, color_fn) -> list[dict[str, Any]]:
+        cards = []
+        for r in range(1, n + 1):
+            ent = e(f"sensor.me_{what}_{r:02d}", f"{what}_{r:02d}")
+            cards.append(tile(ent, show_entity_picture=True, color=color_fn(r),
+                              visibility=[{"condition": "numeric_state", "entity": ent, "above": 0}]))
+        return cards
+
+    favs = [e(f"sensor.me_favorit_{i}", f"favorit_{i}") for i in range(1, FAV_SLOTS + 1)]
+    fav_texts = [e(f"text.me_favorit_{i}", f"favorit_{i}") for i in range(1, FAV_SLOTS + 1)]
+
+    lager = {"type": "grid", "cards": [
+        heading("Lager", "mdi:package-variant-closed"),
+        {"type": "gauge", "entity": e("sensor.me_speicher", "speicher"), "name": "Speicher belegt",
+         "min": 0, "max": 100, "needle": True,
+         "segments": [{"from": 0, "color": "#43a047"}, {"from": 75, "color": "#ffa600"},
+                      {"from": 90, "color": "#db4437"}],
+         "grid_options": {"columns": 6, "rows": 4}},
+        tile(e("sensor.me_item_typen", "item_typen"), name="Item-Typen", color="blue"),
+        tile(e("sensor.me_items_gesamt", "items_gesamt"), name="Items gesamt", color="indigo"),
+        tile(items, name="Craftbar", icon="mdi:hammer-wrench", color="purple", state_content="craftbar"),
+        tile(fluids, name="Fluid-Typen", color="cyan"),
+    ]}
+
+    energie = {"type": "grid", "cards": [
+        heading("Energy Core", "mdi:atom-variant"),
+        {"type": "markdown", "content": "Noch keine Daten vom Energy Core.",
+         "visibility": [{"condition": "state", "entity": core_status, "state_not": "online"}]},
+        tile(e("sensor.draconic_core_fuellstand", "core_fuellstand"), name="Füllstand", color="purple",
+             visibility=core_online),
+        tile(e("sensor.draconic_core_transfer", "core_transfer"), name="Transfer", color="amber",
+             state_content="anzeige", visibility=core_online),
+        tile(e("sensor.draconic_core_energie", "core_energie"), name="Gespeichert", color="deep-purple",
+             state_content="anzeige", visibility=core_online),
+        tile(e("sensor.draconic_core_kapazitaet", "core_kapazitaet"), name="Kapazität", color="indigo",
+             state_content="anzeige", visibility=core_online),
+        heading("ME-Netzwerk", "mdi:lightning-bolt", heading_style="subtitle"),
+        tile(e("sensor.me_energie", "energie"), name="Gespeichert", color="amber"),
+        tile(e("sensor.me_energieverbrauch", "energieverbrauch"), name="Verbrauch", color="orange"),
+    ]}
+
+    top = {"type": "grid", "cards": [
+        heading("Meiste Items", "mdi:podium"),
+        *ranked("top", TOP_N, lambda r: TOP_COLORS[r - 1] if r <= 3 else "blue-grey"),
+    ]}
+
+    favoriten = {"type": "grid", "cards": [
+        heading("Favoriten", "mdi:star-outline"),
+        {"type": "markdown",
+         "content": "Noch keine Favoriten festgelegt. Trag sie im Tab **Alle Items** ein.",
+         "visibility": [{"condition": "state", "entity": f, "state": "unavailable"} for f in favs]},
+        *[tile(f, show_entity_picture=True, color="amber",
+               visibility=[{"condition": "state", "entity": f, "state_not": "unavailable"}]) for f in favs],
+    ]}
+
+    top_fluids = {"type": "grid", "cards": [
+        heading("Meiste Fluids", "mdi:water"),
+        *ranked("fluid", FLUID_N, lambda r: "cyan"),
+    ]}
+
+    verlauf = {"type": "grid", "cards": [
+        heading("Items, 7 Tage", "mdi:chart-line"),
+        {"type": "statistics-graph",
+         "entities": [{"entity": e("sensor.me_items_gesamt", "items_gesamt"), "name": "Items gesamt"}],
+         "days_to_show": 7, "period": "hour", "chart_type": "line", "stat_types": ["mean"]},
+    ]}
+
+    def history(title: str, icon: str, entity: str, name: str) -> dict[str, Any]:
+        return {"type": "grid", "cards": [
+            heading(title, icon),
+            {"type": "history-graph", "hours_to_show": 24, "entities": [{"entity": entity, "name": name}]},
+        ]}
+
+    uebersicht = {
+        "title": "Übersicht", "path": "uebersicht", "icon": "mdi:cube-outline",
+        "type": "sections", "max_columns": 3,
+        "badges": [
+            {"type": "entity", "entity": status, "name": "ME", "icon": "mdi:server-network",
+             "show_name": True, "show_state": True, "show_icon": True},
+            {"type": "entity", "entity": core_status, "name": "Energy Core", "icon": "mdi:atom-variant",
+             "show_name": True, "show_state": True, "show_icon": True},
+            {"type": "entity", "entity": e("sensor.me_letztes_update", "letztes_update"),
+             "name": "Aktualisiert", "show_name": True, "show_state": True, "show_icon": True},
+        ],
+        "sections": [
+            lager, energie, top,
+            favoriten, top_fluids, verlauf,
+            history("Energy Core, 24 Stunden", "mdi:chart-areaspline",
+                    e("sensor.draconic_core_gespeichert", "core_gespeichert"), "Gespeichert"),
+            history("Core-Transfer, 24 Stunden", "mdi:swap-vertical",
+                    e("sensor.draconic_core_transfer", "core_transfer"), "Transfer"),
+            history("ME-Verbrauch, 24 Stunden", "mdi:flash",
+                    e("sensor.me_energieverbrauch", "energieverbrauch"), "Verbrauch"),
+        ],
+    }
+
+    item_list = (
+        "{%- set icons = true %}\n"
+        f"{{%- set items = state_attr('{items}', 'items') or [] %}}\n"
+        f"{{%- set q = states('{suche}') | lower | trim %}}\n"
+        "{%- set q = '' if q in ['unknown', 'unavailable'] else q %}\n"
+        "{%- set ns = namespace(n=0) %}\n"
+        "| Item | Menge |\n"
+        "|:--|--:|\n"
+        "{%- for i in items if q == '' or q in (i.name | lower) or q in (i.id | lower) %}\n"
+        "{%- set ns.n = ns.n + 1 %}\n"
+        "| {% if icons %}<img src=\"/local/mc_icons/{{ i.id | replace(':', '/') }}.png\" width=\"24\" "
+        "height=\"24\"> {% endif %}{{ i.name }} | {{ '{:,}'.format(i.amount | int) | replace(',', '.') }} |\n"
+        "{%- endfor %}\n"
+        "\n"
+        "{{ ns.n }} {{ 'Item' if ns.n == 1 else 'Items' }}\n"
+    )
+
+    alle_items = {
+        "title": "Alle Items", "path": "alle-items", "icon": "mdi:format-list-bulleted",
+        "type": "sections", "max_columns": 2,
+        "sections": [
+            {"type": "grid", "cards": [
+                heading("Suchen", "mdi:magnify"),
+                {"type": "entities", "entities": [{"entity": suche, "name": "Item suchen"}]},
+                heading("Favoriten festlegen", "mdi:star-outline"),
+                {"type": "entities",
+                 "entities": [{"entity": t, "name": f"Platz {i}"} for i, t in enumerate(fav_texts, 1)]},
+                {"type": "markdown",
+                 "content": ("Item-Namen so eintragen, wie sie in der Liste stehen. Ein Teil reicht auch, "
+                             "„iron“ findet zum Beispiel das häufigste Item mit „iron“ im Namen. "
+                             "Feld leeren entfernt den Favoriten. Änderungen wirken sofort.")},
+            ]},
+            {"type": "grid", "cards": [
+                heading("Alle Items", "mdi:format-list-bulleted"),
+                {"type": "markdown", "content": item_list},
+            ]},
+        ],
+    }
+
+    return {"title": hub.title, "views": [uebersicht, alle_items]}
+
+
+# ---------- Einbindung in Lovelace ----------
+
+class MeDashboard(LovelaceConfig):
+    """Nur lesbares Dashboard, das HA wie ein YAML-Dashboard behandelt."""
+
+    def __init__(self, hass: HomeAssistant, hub: Hub, url_path: str) -> None:
+        super().__init__(hass, url_path, {
+            "id": f"{DOMAIN}_{hub.prefix}",
+            "title": hub.title,
+            "icon": DASHBOARD_ICON,
+            "show_in_sidebar": True,
+            "require_admin": False,
+            "mode": "yaml",
+        })
+        self.hub = hub
+
+    @property
+    def mode(self) -> str:
+        return "yaml"
+
+    async def async_get_info(self) -> dict[str, Any]:
+        return {"mode": "yaml", "views": 2}
+
+    async def async_load(self, force: bool) -> dict[str, Any]:
+        return build_config(self.hass, self.hub)
+
+    async def async_json(self, force: bool) -> json_fragment:
+        return json_fragment(json_bytes(build_config(self.hass, self.hub)))
+
+
+def _dashboards(hass: HomeAssistant) -> dict | None:
+    data = hass.data.get(LOVELACE)
+    dashboards = getattr(data, "dashboards", None)
+    if dashboards is None and isinstance(data, dict):
+        dashboards = data.get("dashboards")
+    return dashboards if isinstance(dashboards, dict) else None
+
+
+@callback
+def async_register_dashboard(hass: HomeAssistant, hub: Hub) -> None:
+    dashboards = _dashboards(hass)
+    if dashboards is None:
+        _LOGGER.warning("Lovelace nicht gefunden, kein Dashboard für %s angelegt", hub.title)
+        return
+    url_path = url_path_for(hub.prefix)
+    if url_path in dashboards:
+        _LOGGER.warning("Dashboard-Pfad /%s ist schon belegt, kein Dashboard für %s angelegt",
+                        url_path, hub.title)
+        return
+    try:
+        frontend.async_register_built_in_panel(
+            hass, LOVELACE,
+            sidebar_title=hub.title,
+            sidebar_icon=DASHBOARD_ICON,
+            frontend_url_path=url_path,
+            config={"mode": "yaml"},
+            require_admin=False,
+        )
+    except ValueError:
+        _LOGGER.warning("Panel /%s ist schon belegt, kein Dashboard für %s angelegt", url_path, hub.title)
+        return
+    dashboards[url_path] = MeDashboard(hass, hub, url_path)
+    hub.dashboard_url = url_path
+
+
+@callback
+def async_remove_dashboard(hass: HomeAssistant, hub: Hub) -> None:
+    url_path = hub.dashboard_url
+    if not url_path:
+        return
+    hub.dashboard_url = None
+    try:
+        frontend.async_remove_panel(hass, url_path, warn_if_unknown=False)
+    except TypeError:   # ältere HA-Versionen ohne warn_if_unknown
+        frontend.async_remove_panel(hass, url_path)
+    dashboards = _dashboards(hass)
+    if dashboards is not None and isinstance(dashboards.get(url_path), MeDashboard):
+        dashboards.pop(url_path)

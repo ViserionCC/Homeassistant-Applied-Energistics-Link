@@ -1,0 +1,407 @@
+# ============================================================
+#  Minecraft ME Dashboard v1.5  (passt zu me_ha_bridge v2.0 + Integration "Minecraft ME")
+#  Dashboard öffnen > Stift (Bearbeiten) > ⋮ > Raw-Konfigurationseditor
+#  > alles ersetzen durch diesen Inhalt > Speichern
+#
+#  Aufbau: Die Bereiche stehen in Reihen zu je drei, jede Reihe ist
+#  gleich hoch, damit keine Lücken entstehen.
+#
+#  Icons: Ordner "mc_icons" aus mc_icons_export nach /config/www/ kopieren.
+#  Ohne Icons zeigen die Kacheln einfach ihr normales Symbol.
+# ============================================================
+title: Minecraft ME
+views:
+  # ----------------------------------------------------------
+  #  Ansicht 1: Übersicht
+  # ----------------------------------------------------------
+  - title: Übersicht
+    path: uebersicht
+    icon: mdi:cube-outline
+    type: sections
+    max_columns: 3
+    badges:
+      - type: entity
+        entity: sensor.me_status
+        name: ME
+        icon: mdi:server-network
+        show_name: true
+        show_state: true
+        show_icon: true
+      - type: entity
+        entity: sensor.draconic_core_status
+        name: Energy Core
+        icon: mdi:atom-variant
+        show_name: true
+        show_state: true
+        show_icon: true
+      - type: entity
+        entity: sensor.me_letztes_update
+        name: Aktualisiert
+        show_name: true
+        show_state: true
+        show_icon: true
+    sections:
+      # ===== Reihe 1 =====
+      # ---------- Lager ----------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Lager
+            icon: mdi:package-variant-closed
+          - type: gauge
+            entity: sensor.me_speicher
+            name: Speicher belegt
+            min: 0
+            max: 100
+            needle: true
+            segments:
+              - from: 0
+                color: "#43a047"
+              - from: 75
+                color: "#ffa600"
+              - from: 90
+                color: "#db4437"
+            grid_options:
+              columns: 6
+              rows: 4
+          - type: tile
+            entity: sensor.me_item_typen
+            name: Item-Typen
+            color: blue
+          - type: tile
+            entity: sensor.me_items_gesamt
+            name: Items gesamt
+            color: indigo
+          - type: tile
+            entity: sensor.me_items
+            name: Craftbar
+            icon: mdi:hammer-wrench
+            color: purple
+            state_content: craftbar
+          - type: tile
+            entity: sensor.me_fluids
+            name: Fluid-Typen
+            color: cyan
+
+      # ---------- Energie ----------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Energy Core
+            icon: mdi:atom-variant
+          - type: markdown
+            content: Noch keine Daten vom Energy Core.
+            visibility:
+              - condition: state
+                entity: sensor.draconic_core_status
+                state_not: online
+          - type: tile
+            entity: sensor.draconic_core_fuellstand
+            name: Füllstand
+            color: purple
+            visibility: &core_online
+              - condition: state
+                entity: sensor.draconic_core_status
+                state: online
+          - type: tile
+            entity: sensor.draconic_core_transfer
+            name: Transfer
+            color: amber
+            state_content: anzeige
+            visibility: *core_online
+          - type: tile
+            entity: sensor.draconic_core_energie
+            name: Gespeichert
+            color: deep-purple
+            state_content: anzeige
+            visibility: *core_online
+          - type: tile
+            entity: sensor.draconic_core_kapazitaet
+            name: Kapazität
+            color: indigo
+            state_content: anzeige
+            visibility: *core_online
+          - type: heading
+            heading: ME-Netzwerk
+            heading_style: subtitle
+            icon: mdi:lightning-bolt
+          - type: tile
+            entity: sensor.me_energie
+            name: Gespeichert
+            color: amber
+          - type: tile
+            entity: sensor.me_energieverbrauch
+            name: Verbrauch
+            color: orange
+
+      # ---------- Meiste Items ----------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Meiste Items
+            icon: mdi:podium
+          - type: tile
+            entity: sensor.me_top_01
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_01, above: 0 }]
+          - type: tile
+            entity: sensor.me_top_02
+            show_entity_picture: true
+            color: grey
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_02, above: 0 }]
+          - type: tile
+            entity: sensor.me_top_03
+            show_entity_picture: true
+            color: deep-orange
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_03, above: 0 }]
+          - type: tile
+            entity: sensor.me_top_04
+            show_entity_picture: true
+            color: blue-grey
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_04, above: 0 }]
+          - type: tile
+            entity: sensor.me_top_05
+            show_entity_picture: true
+            color: blue-grey
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_05, above: 0 }]
+          - type: tile
+            entity: sensor.me_top_06
+            show_entity_picture: true
+            color: blue-grey
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_06, above: 0 }]
+          - type: tile
+            entity: sensor.me_top_07
+            show_entity_picture: true
+            color: blue-grey
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_07, above: 0 }]
+          - type: tile
+            entity: sensor.me_top_08
+            show_entity_picture: true
+            color: blue-grey
+            visibility: [{ condition: numeric_state, entity: sensor.me_top_08, above: 0 }]
+
+      # ===== Reihe 2 =====
+      # ---------- Favoriten ----------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Favoriten
+            icon: mdi:star-outline
+          - type: markdown
+            content: >
+              Noch keine Favoriten festgelegt. Trag sie im Tab
+              **Alle Items** ein.
+            visibility:
+              - { condition: state, entity: sensor.me_favorit_1, state: unavailable }
+              - { condition: state, entity: sensor.me_favorit_2, state: unavailable }
+              - { condition: state, entity: sensor.me_favorit_3, state: unavailable }
+              - { condition: state, entity: sensor.me_favorit_4, state: unavailable }
+              - { condition: state, entity: sensor.me_favorit_5, state: unavailable }
+              - { condition: state, entity: sensor.me_favorit_6, state: unavailable }
+              - { condition: state, entity: sensor.me_favorit_7, state: unavailable }
+              - { condition: state, entity: sensor.me_favorit_8, state: unavailable }
+          - type: tile
+            entity: sensor.me_favorit_1
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_1, state_not: unavailable }]
+          - type: tile
+            entity: sensor.me_favorit_2
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_2, state_not: unavailable }]
+          - type: tile
+            entity: sensor.me_favorit_3
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_3, state_not: unavailable }]
+          - type: tile
+            entity: sensor.me_favorit_4
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_4, state_not: unavailable }]
+          - type: tile
+            entity: sensor.me_favorit_5
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_5, state_not: unavailable }]
+          - type: tile
+            entity: sensor.me_favorit_6
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_6, state_not: unavailable }]
+          - type: tile
+            entity: sensor.me_favorit_7
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_7, state_not: unavailable }]
+          - type: tile
+            entity: sensor.me_favorit_8
+            show_entity_picture: true
+            color: amber
+            visibility: [{ condition: state, entity: sensor.me_favorit_8, state_not: unavailable }]
+
+      # ---------- Fluids ----------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Meiste Fluids
+            icon: mdi:water
+          - type: tile
+            entity: sensor.me_fluid_01
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_01, above: 0 }]
+          - type: tile
+            entity: sensor.me_fluid_02
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_02, above: 0 }]
+          - type: tile
+            entity: sensor.me_fluid_03
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_03, above: 0 }]
+          - type: tile
+            entity: sensor.me_fluid_04
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_04, above: 0 }]
+          - type: tile
+            entity: sensor.me_fluid_05
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_05, above: 0 }]
+          - type: tile
+            entity: sensor.me_fluid_06
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_06, above: 0 }]
+          - type: tile
+            entity: sensor.me_fluid_07
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_07, above: 0 }]
+          - type: tile
+            entity: sensor.me_fluid_08
+            show_entity_picture: true
+            color: cyan
+            visibility: [{ condition: numeric_state, entity: sensor.me_fluid_08, above: 0 }]
+
+      # ---------- Items im Verlauf ----------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Items, 7 Tage
+            icon: mdi:chart-line
+          - type: statistics-graph
+            entities:
+              - entity: sensor.me_items_gesamt
+                name: Items gesamt
+            days_to_show: 7
+            period: hour
+            chart_type: line
+            stat_types:
+              - mean
+
+      # ===== Reihe 3: Diagramme =====
+      - type: grid
+        cards:
+          - type: heading
+            heading: Energy Core, 24 Stunden
+            icon: mdi:chart-areaspline
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: sensor.draconic_core_gespeichert
+                name: Gespeichert
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Core-Transfer, 24 Stunden
+            icon: mdi:swap-vertical
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: sensor.draconic_core_transfer
+                name: Transfer
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: ME-Verbrauch, 24 Stunden
+            icon: mdi:flash
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: sensor.me_energieverbrauch
+                name: Verbrauch
+
+  # ----------------------------------------------------------
+  #  Ansicht 2: Alle Items + Favoriten festlegen
+  # ----------------------------------------------------------
+  - title: Alle Items
+    path: alle-items
+    icon: mdi:format-list-bulleted
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Suchen
+            icon: mdi:magnify
+          - type: entities
+            entities:
+              - entity: text.me_suche
+                name: Item suchen
+          - type: heading
+            heading: Favoriten festlegen
+            icon: mdi:star-outline
+          - type: entities
+            entities:
+              - entity: text.me_favorit_1
+                name: Platz 1
+              - entity: text.me_favorit_2
+                name: Platz 2
+              - entity: text.me_favorit_3
+                name: Platz 3
+              - entity: text.me_favorit_4
+                name: Platz 4
+              - entity: text.me_favorit_5
+                name: Platz 5
+              - entity: text.me_favorit_6
+                name: Platz 6
+              - entity: text.me_favorit_7
+                name: Platz 7
+              - entity: text.me_favorit_8
+                name: Platz 8
+          - type: markdown
+            content: >
+              Item-Namen so eintragen, wie sie in der Liste stehen. Ein Teil
+              reicht auch, „iron“ findet zum Beispiel das häufigste Item mit
+              „iron“ im Namen. Feld leeren entfernt den Favoriten. Änderungen
+              wirken sofort.
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Alle Items
+            icon: mdi:format-list-bulleted
+          - type: markdown
+            content: |
+              {%- set icons = true %}
+              {%- set items = state_attr('sensor.me_items', 'items') or [] %}
+              {%- set q = states('text.me_suche') | lower | trim %}
+              {%- set q = '' if q in ['unknown', 'unavailable'] else q %}
+              {%- set ns = namespace(n=0) %}
+              | Item | Menge |
+              |:--|--:|
+              {%- for i in items if q == '' or q in (i.name | lower) or q in (i.id | lower) %}
+              {%- set ns.n = ns.n + 1 %}
+              | {% if icons %}<img src="/local/mc_icons/{{ i.id | replace(':', '/') }}.png" width="24" height="24"> {% endif %}{{ i.name }} | {{ '{:,}'.format(i.amount | int) | replace(',', '.') }} |
+              {%- endfor %}
+
+              {{ ns.n }} {{ 'Item' if ns.n == 1 else 'Items' }}
