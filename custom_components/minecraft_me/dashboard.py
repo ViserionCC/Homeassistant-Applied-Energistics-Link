@@ -39,9 +39,9 @@ def url_path_for(prefix: str) -> str:
 # ---------- Einrichtungshilfe ----------
 
 def _ha_urls(hass: HomeAssistant) -> list[str]:
-    """Interne Adresse zuerst, dann die externe (falls eingerichtet)."""
+    """Externe Adresse zuerst (falls eingerichtet), dann die interne."""
     urls: list[str] = []
-    for kw in ({"allow_external": False}, {"allow_internal": False}):
+    for kw in ({"allow_internal": False}, {"allow_external": False}):
         try:
             url = get_url(hass, allow_cloud=False, prefer_external=False, **kw)
         except NoURLAvailableError:
@@ -87,8 +87,11 @@ def setup_markdown(hub: Hub, info: dict[str, Any]) -> str:
     ]
     lines.append("```")
     if len(urls) > 1:
-        lines += ["", f"Läuft der Minecraft-Server nicht in deinem Netz, nimm für `haUrl` stattdessen "
-                      f"`{urls[1]}`."]
+        alt = f"Läuft der Minecraft-Server in deinem Netz, geht für `haUrl` auch `{urls[1]}`."
+        if _is_local(urls[1]):
+            alt += (f" Dafür muss `{urlparse(urls[1]).hostname}` aber in `computercraft-server.toml` "
+                    "erlaubt sein (siehe README).")
+        lines += ["", alt]
     if _is_local(urls[0]):
         host = urlparse(urls[0]).hostname
         lines += [
