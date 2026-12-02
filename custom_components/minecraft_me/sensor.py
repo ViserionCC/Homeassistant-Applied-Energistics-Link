@@ -107,7 +107,12 @@ async def async_setup_entry(
     prefix = f"{entry.entry_id}_item_"
     for reg in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
         if reg.domain == "sensor" and reg.unique_id.startswith(prefix):
-            item = ItemSensor(hub, reg.unique_id[len(prefix):])
+            item_id = reg.unique_id[len(prefix):]
+            # Echte Item-IDs haben immer einen Namespace (minecraft:stone). Ohne diese
+            # Prüfung würde der feste Sensor "item_typen" als Item "typen" angelegt.
+            if ":" not in item_id:
+                continue
+            item = ItemSensor(hub, item_id)
             hub.item_entities[item.item_id] = item
             entities.append(item)
 
