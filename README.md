@@ -22,6 +22,8 @@ Ab Lua-Script **2.1** kannst du aus Home Assistant Crafting-Aufträge ins ME-Sys
 - im Dashboard auf der Seite **Crafting**: Item (Name oder Teil davon) eintragen, Menge wählen, **Auftrag starten**. Das Item-Feld filtert gleichzeitig die Liste aller craftbaren Items (mit Bild und Lagerbestand), daneben stehen die letzten Aufträge mit Status. Die Seite zeigt die Bedienung nur, wenn der verbundene Computer ein Script ab 2.1 hat (`binary_sensor.me_craft_moeglich`).
 - in Automationen mit dem Service `minecraft_me.craft` (`item`, `amount`, bei mehreren ME-Systemen `config_entry_id`).
 
+Ab Lua-Script **2.2** zeigt die Seite außerdem alle laufenden Crafting-Aufträge des ME-Systems, auch die im Spiel gestarteten, mit Menge, Fortschritt und CPU (`sensor.me_craft_auftraege`). Aufträge aus HA wechseln dann von „gestartet“ zu „läuft“ und „fertig“.
+
 Der Computer fragt alle 5 Sekunden (`craftPoll`) nach neuen Aufträgen, das normale Datenpaket kommt weiter alle 30 Sekunden. Ältere Scripts (2.0) laufen unverändert weiter, nur ohne Crafting. `craftPoll = 0` schaltet das Crafting im Script ab.
 
 **Reihenfolge beim Update:** erst die Integration auf 1.3.0 aktualisieren und HA neu starten, dann das Lua-Script.

@@ -1,6 +1,6 @@
 --[[
   ME Bridge + Draconic Energy Core -> Home Assistant (Integration "Minecraft ME")
-  Version : 2.1
+  Version : 2.2
   Benoetigt: CC:Tweaked + Advanced Peripherals (ME Bridge) + AE2
              in HA: Integration custom_components/minecraft_me
 
@@ -10,6 +10,7 @@
 
   Ab 2.1 holt es ausserdem Autocrafting-Auftraege aus Home Assistant ab
   (alle craftPoll Sekunden) und startet sie im ME-System.
+  Ab 2.2 meldet es alle laufenden Crafting-Auftraege des ME-Systems.
 
   Den Energy Core liest es direkt (Pylon per Wired Modem) oder empfaengt
   ihn per Ender Modem vom Computer am Pylon (draconic_core_sender).
@@ -35,7 +36,7 @@ local CONFIG = {
 
 -- ------------------------------------------------------------------
 
-local VERSION = "2.1"
+local VERSION = "2.2"
 local EMPTY   = textutils.empty_json_array or {}
 local HEADERS = { ["Content-Type"] = "application/json" }
 
@@ -188,6 +189,41 @@ local function getCraftables(bridge)
   return list
 end
 
+-- Laufende Crafting-Auftraege im ME-System (Feldnamen je nach AP-Version verschieden)
+local function jobEntry(job, cpuName)
+  if type(job) ~= "table" then return nil end
+  local res = job.resource or job.storage or job.item or job.output or job
+  if type(res) ~= "table" or type(res.name) ~= "string" then return nil end
+  local total = num(job.quantity or job.amount or job.count or res.count or res.amount)
+  local p = tonumber(job.completion or job.progress)
+  if p == nil and tonumber(job.crafted) and total > 0 then p = num(job.crafted) / total end
+  if p and p > 1 then p = p / 100 end
+  return { id = res.name, n = cleanName(res.displayName, res.name), a = total, p = p,
+           cpu = cpuName or (type(job.cpu) == "table" and job.cpu.name) or nil }
+end
+
+local function getActiveJobs(bridge)
+  local list = {}
+  local tasks = call(bridge, { "getCraftingTasks", "listCraftingTasks" })
+  if type(tasks) == "table" then
+    for _, t in pairs(tasks) do
+      local e = jobEntry(t)
+      if e then list[#list + 1] = e end
+    end
+    return list
+  end
+  local cpus = call(bridge, { "getCraftingCPUs", "listCraftingCPUs" })
+  for i, cpu in pairs(type(cpus) == "table" and cpus or {}) do
+    if type(cpu) == "table" and cpu.isBusy then
+      local name = (type(cpu.name) == "string" and cpu.name ~= "") and cpu.name or ("CPU " .. tostring(i))
+      local e = jobEntry(cpu.craftingJob, name)
+      if e then list[#list + 1] = e
+      else list[#list + 1] = { id = "?", n = "(unbekannt)", a = 0, cpu = name } end
+    end
+  end
+  return list
+end
+
 local function craftOne(bridge, job)
   if type(bridge.craftItem) ~= "function" then
     return false, "ME Bridge kann nicht craften"
@@ -221,10 +257,16 @@ local function readAnswer(st, res)
 end
 
 local function poll(st)
-  local body = textutils.serializeJSON({
+  local msg = {
     v = VERSION, computer = os.getComputerID(), poll = true,
     craft = (#craftResults > 0) and craftResults or EMPTY,
-  })
+  }
+  local bridge = findBridge()
+  if bridge then
+    local jobs = getActiveJobs(bridge)
+    msg.jobs = (#jobs > 0) and jobs or EMPTY
+  end
+  local body = textutils.serializeJSON(msg)
   local res = http.post(CONFIG.haUrl .. "/api/webhook/" .. CONFIG.webhookId, body, HEADERS)
   if res then readAnswer(st, res) end
 end
@@ -322,6 +364,8 @@ local function update(st)
         local cr = getCraftables(bridge)
         payload.cr = (#cr > 0) and cr or EMPTY
       end
+      local jobs = getActiveJobs(bridge)
+      payload.jobs = (#jobs > 0) and jobs or EMPTY
       if CONFIG.fluids then
         local fl = collect(call(bridge, { "getFluids", "listFluids", "listFluid" }, {}), true)
         payload.fluids = (#fl > 0) and fl or EMPTY

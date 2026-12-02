@@ -105,6 +105,7 @@ async def async_setup_entry(
     entities.append(MeListSensor(hub, "items"))
     entities.append(MeListSensor(hub, "fluids"))
     entities.append(CraftableListSensor(hub))
+    entities.append(MeJobsSensor(hub))
     entities += [RankSensor(hub, "top", r) for r in range(1, TOP_N + 1)]
     entities += [RankSensor(hub, "fluid", r) for r in range(1, FLUID_N + 1)]
     entities += [FavoriteSensor(hub, i) for i in range(1, FAV_SLOTS + 1)]
@@ -201,6 +202,31 @@ class CraftableListSensor(MeEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"items": self.hub.craftable_list}
+
+
+class MeJobsSensor(MeEntity, SensorEntity):
+    """Laufende Crafting-Aufträge im ME-System (Lua ab 2.2), auch die aus dem Spiel."""
+
+    _unrecorded_attributes = frozenset({"auftraege"})
+    _attr_name = "Crafting-Aufträge"
+    _attr_icon = "mdi:progress-wrench"
+    _attr_native_unit_of_measurement = "Aufträge"
+    _attr_state_class = MEASURE
+
+    def __init__(self, hub: Hub) -> None:
+        super().__init__(hub, "me", "craft_auftraege", "sensor.me_craft_auftraege")
+
+    @property
+    def available(self) -> bool:
+        return self.hub.connected and self.hub.me_jobs is not None
+
+    @property
+    def native_value(self) -> int:
+        return len(self.hub.me_jobs or [])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"auftraege": self.hub.me_jobs or []}
 
 
 class RankSensor(MeEntity, SensorEntity):

@@ -154,6 +154,7 @@ class Hub:
         self.craft_jobs: list[dict[str, Any]] = []  # Verlauf, neueste zuerst
         self.craft_item = ""                       # Eingabefeld im Dashboard
         self.craft_amount = 1
+        self.me_jobs: list[dict[str, Any]] | None = None   # laufende Aufträge im ME (ab Lua 2.2)
 
         # Raum für Geräte, die erst später entstehen (setzt area.py beim ersten Start)
         self.pending_area: str | None = None
@@ -234,6 +235,35 @@ class Hub:
         hits = [(item_id, name) for item_id, name in self.craftables.items()
                 if q in name.lower() or q in item_id.lower()]
         return min(hits, key=lambda h: (len(h[1]), h[1])) if hits else None
+
+    def _apply_me_jobs(self, raw: Any) -> None:
+        """Laufende Crafting-Aufträge des ME-Systems übernehmen (Lua ab 2.2)."""
+        if not isinstance(raw, (list, dict)):
+            return
+        jobs = []
+        for it in raw if isinstance(raw, list) else []:
+            if not isinstance(it, dict):
+                continue
+            item_id = str(it.get("id") or "?")
+            progress = it.get("p")
+            try:
+                progress = None if progress is None else max(0.0, min(1.0, float(progress)))
+            except (TypeError, ValueError):
+                progress = None
+            jobs.append({"name": str(it.get("n") or item_id), "id": item_id,
+                         "amount": int(_num(it.get("a"))),
+                         "progress": None if progress is None else round(progress * 100),
+                         "cpu": str(it["cpu"]) if it.get("cpu") else None,
+                         "icon": self.icon_url(item_id) if item_id != "?" else None})
+        self.me_jobs = jobs
+        # Aufträge aus HA weiterverfolgen: läuft, solange das Item im ME gecraftet wird
+        running = {j["id"] for j in jobs}
+        for job in self.craft_jobs:
+            if job["status"] in ("gestartet", "läuft"):
+                if job["id"] in running:
+                    job["status"], job["_seen"] = "läuft", True
+                elif job.get("_seen"):
+                    job["status"] = "fertig"
 
     @property
     def craftable_list(self) -> list[dict[str, Any]]:
@@ -318,6 +348,7 @@ class Hub:
             self.last_seen = dt_util.utcnow()
             self.version = payload.get("v") or self.version
             self._apply_craft_results(payload.get("craft"))
+            self._apply_me_jobs(payload.get("jobs"))
             answer = {"ok": True, "craft": self._take_craft_jobs()}
             self.async_notify()
             return web.json_response(answer)
@@ -374,6 +405,7 @@ class Hub:
         if craftables or isinstance(raw_cr, list) or self.has_items:
             self.craftables = craftables
         self._apply_craft_results(payload.get("craft"))
+        self._apply_me_jobs(payload.get("jobs"))
 
         if time.monotonic() - self._icon_loaded > ICON_RELOAD or self._icon_loaded == 0:
             base = self.hass.config.path(*ICON_DIR)

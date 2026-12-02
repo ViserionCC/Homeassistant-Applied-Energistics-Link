@@ -241,6 +241,27 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
         "Noch keine Aufträge.",
         "{%- endif %}",
     ])
+    me_jobs_sensor = e("sensor.me_craft_auftraege", "craft_auftraege")
+    me_jobs = "\n".join([
+        f"{{%- set s = '{me_jobs_sensor}' %}}",
+        "{%- if states(s) in ['unknown', 'unavailable'] %}",
+        "Die laufenden Aufträge meldet das Lua-Script ab Version 2.2.",
+        "{%- else %}",
+        "{%- set jobs = state_attr(s, 'auftraege') or [] %}",
+        "{%- if jobs %}",
+        "| Item | Menge | Fortschritt | CPU |",
+        "|:--|--:|--:|:--|",
+        "{%- for j in jobs %}",
+        "| {% if j.icon %}<img src=\"{{ j.icon }}\" width=\"24\" height=\"24\">"
+        "{% else %}<ha-icon icon=\"mdi:cube-outline\"></ha-icon>{% endif %} {{ j.name }} "
+        "| {{ '{:,}'.format(j.amount | int) | replace(',', '.') }} "
+        "| {{ (j.progress ~ ' %') if j.progress is not none else '–' }} | {{ j.cpu or '' }} |",
+        "{%- endfor %}",
+        "{%- else %}",
+        "Gerade läuft kein Crafting-Auftrag.",
+        "{%- endif %}",
+        "{%- endif %}",
+    ])
     craft_list = "\n".join([
         f"{{%- set items = state_attr('{craftbar}', 'items') or [] %}}",
         f"{{%- set q = states('{craft_item}') | lower | trim %}}",
@@ -286,8 +307,12 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
                 {"type": "markdown",
                  "content": ("Name oder Teil davon eintragen. Passen mehrere Items, gewinnt ein exakter "
                              "Treffer, sonst der kürzeste Name.")},
-                heading("Letzte Aufträge", "mdi:history", heading_style="subtitle"),
+                heading("Aufträge aus Home Assistant", "mdi:history", heading_style="subtitle"),
                 {"type": "markdown", "content": craft_jobs},
+            ]},
+            {"type": "grid", "column_span": 2, "visibility": craft_on, "cards": [
+                heading("Laufende Aufträge im ME-System", "mdi:progress-wrench"),
+                {"type": "markdown", "content": me_jobs},
             ]},
             {"type": "grid", "column_span": 2, "visibility": craft_on, "cards": [
                 heading("Craftbare Items", "mdi:format-list-bulleted"),

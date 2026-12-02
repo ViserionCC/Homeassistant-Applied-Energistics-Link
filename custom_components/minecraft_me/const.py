@@ -23,7 +23,7 @@ DASHBOARD_ICON = "mdi:minecraft"
 
 CRAFT_MIN_VERSION = (2, 1)     # Lua-Script, das Craft-Aufträge abholt
 CRAFT_TIMEOUT = 300            # nicht abgeholte Aufträge verfallen nach 5 Minuten
-CRAFT_HISTORY = 10             # so viele Aufträge merkt sich der Status-Sensor
+CRAFT_HISTORY = 25             # so viele Aufträge merkt sich der Status-Sensor
 
 CONF_AREA_DONE = "area_done"   # Ebene/Raum wurden schon einmal angelegt
 FLOOR_NAME = "Minecraft"
