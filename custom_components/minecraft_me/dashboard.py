@@ -7,13 +7,17 @@ ein eigenes Dashboard und schaltet dieses hier in den Optionen ab.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 from homeassistant.components import frontend
 from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.const import CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.json import json_bytes, json_fragment
 
 from .const import DASHBOARD_ICON, DOMAIN, FAV_SLOTS, FLUID_N, TOP_N
@@ -32,9 +36,80 @@ def url_path_for(prefix: str) -> str:
     return "minecraft-" + prefix.replace("_", "-")
 
 
+# ---------- Einrichtungshilfe ----------
+
+def _ha_urls(hass: HomeAssistant) -> list[str]:
+    """Interne Adresse zuerst, dann die externe (falls eingerichtet)."""
+    urls: list[str] = []
+    for kw in ({"allow_external": False}, {"allow_internal": False}):
+        try:
+            url = get_url(hass, allow_cloud=False, prefer_external=False, **kw)
+        except NoURLAvailableError:
+            continue
+        if url not in urls:
+            urls.append(url)
+    return urls
+
+
+def _is_local(url: str) -> bool:
+    host = urlparse(url).hostname or ""
+    if host.endswith(".local") or host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return False
+
+
+async def async_setup_info(hass: HomeAssistant, hub: Hub) -> dict[str, Any] | None:
+    """Werte für die Einrichtungs-Karte, nur für Admins sichtbar."""
+    entry = hass.config_entries.async_get_entry(hub.entry_id)
+    if entry is None:
+        return None
+    users = await hass.auth.async_get_users()
+    return {
+        "webhook_id": entry.data[CONF_WEBHOOK_ID],
+        "urls": _ha_urls(hass),
+        "admins": [u.id for u in users if u.is_admin and not u.system_generated],
+    }
+
+
+def setup_markdown(hub: Hub, info: dict[str, Any]) -> str:
+    urls = info["urls"] or ["http://DEINE-HA-ADRESSE:8123"]
+    lines = [
+        "## Noch keine Daten vom ComputerCraft-Computer",
+        "Trag diese Werte oben im Lua-Script `me_ha_bridge_v2.0.lua` im Block `CONFIG` ein "
+        "und starte den Computer neu:",
+        "",
+        "```lua",
+        f'  haUrl     = "{urls[0]}",',
+        f'  webhookId = "{info["webhook_id"]}",',
+    ]
+    lines.append("```")
+    if len(urls) > 1:
+        lines += ["", f"Läuft der Minecraft-Server nicht in deinem Netz, nimm für `haUrl` stattdessen "
+                      f"`{urls[1]}`."]
+    if _is_local(urls[0]):
+        host = urlparse(urls[0]).hostname
+        lines += [
+            "",
+            "Weil das eine lokale Adresse ist, muss sie in `computercraft-server.toml` erlaubt sein, "
+            "**über** dem `$private`-Block:",
+            "",
+            "```toml",
+            "[[http.rules]]",
+            f'    host = "{host}"',
+            '    action = "allow"',
+            "```",
+        ]
+    lines += ["", "Diese Karte verschwindet, sobald Daten ankommen. Die Webhook-ID ist wie ein Passwort, "
+                  "nur Administratoren sehen sie hier."]
+    return "\n".join(lines)
+
+
 # ---------- Dashboard-Inhalt ----------
 
-def build_config(hass: HomeAssistant, hub: Hub) -> dict[str, Any]:
+def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = None) -> dict[str, Any]:
     reg = er.async_get(hass)
 
     def e(legacy_id: str, key: str) -> str:
@@ -48,6 +123,7 @@ def build_config(hass: HomeAssistant, hub: Hub) -> dict[str, Any]:
     fluids = e("sensor.me_fluids", "fluids")
     suche = e("text.me_suche", "suche")
     core_online = [{"condition": "state", "entity": core_status, "state": "online"}]
+    verbunden = e("binary_sensor.me_verbunden", "verbunden")
 
     def tile(entity: str, **kw: Any) -> dict[str, Any]:
         return {"type": "tile", "entity": entity, **kw}
@@ -128,6 +204,18 @@ def build_config(hass: HomeAssistant, hub: Hub) -> dict[str, Any]:
             {"type": "history-graph", "hours_to_show": 24, "entities": [{"entity": entity, "name": name}]},
         ]}
 
+    einrichtung = None
+    if setup:
+        offline = {"condition": "state", "entity": verbunden, "state_not": "on"}
+        admins = {"condition": "user", "users": setup["admins"]}
+        einrichtung = {"type": "grid", "column_span": 3, "cards": [
+            {"type": "markdown", "content": setup_markdown(hub, setup), "visibility": [offline, admins]},
+            {"type": "markdown",
+             "content": ("## Noch keine Daten vom ComputerCraft-Computer\n"
+                         "Ein Administrator sieht hier, was im Lua-Script einzutragen ist."),
+             "visibility": [offline, {"condition": "not", "conditions": [admins]}]},
+        ]}
+
     uebersicht = {
         "title": "Übersicht", "path": "uebersicht", "icon": "mdi:cube-outline",
         "type": "sections", "max_columns": 3,
@@ -140,6 +228,7 @@ def build_config(hass: HomeAssistant, hub: Hub) -> dict[str, Any]:
              "name": "Aktualisiert", "show_name": True, "show_state": True, "show_icon": True},
         ],
         "sections": [
+            *([einrichtung] if einrichtung else []),
             lager, energie, top,
             favoriten, top_fluids, verlauf,
             history("Energy Core, 24 Stunden", "mdi:chart-areaspline",
@@ -217,11 +306,19 @@ class MeDashboard(LovelaceConfig):
     async def async_get_info(self) -> dict[str, Any]:
         return {"mode": "yaml", "views": 2}
 
+    async def _build(self) -> dict[str, Any]:
+        try:
+            setup = await async_setup_info(self.hass, self.hub)
+        except Exception:  # noqa: BLE001 - Dashboard soll trotzdem laden
+            _LOGGER.exception("Einrichtungs-Karte für %s nicht erzeugt", self.hub.title)
+            setup = None
+        return build_config(self.hass, self.hub, setup)
+
     async def async_load(self, force: bool) -> dict[str, Any]:
-        return build_config(self.hass, self.hub)
+        return await self._build()
 
     async def async_json(self, force: bool) -> json_fragment:
-        return json_fragment(json_bytes(build_config(self.hass, self.hub)))
+        return json_fragment(json_bytes(await self._build()))
 
 
 def _dashboards(hass: HomeAssistant) -> dict | None:
