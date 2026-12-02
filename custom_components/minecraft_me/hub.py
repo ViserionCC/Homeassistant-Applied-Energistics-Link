@@ -71,6 +71,28 @@ def _load_icons(base: str, prefix: str) -> tuple[set[str], str]:
     return _read_index(os.path.join(base, "index.txt")) or set(), ICON_URL
 
 
+README_TEXT = """Bilder-Ordner fuer den Eintrag mit dem Praefix "{prefix}".
+
+Hier den Inhalt des Ordners mc_icons/{prefix}/ aus dem Export ablegen:
+  python mc_icons_export_v1.3.py "PFAD\\ZU\\INSTANZ" "PFAD\\ZU\\1.21.1.jar" --prefix {prefix}
+
+Genutzt wird dieser Ordner, sobald hier eine index.txt liegt. Bis dahin nimmt
+die Integration den gemeinsamen Ordner www/mc_icons/ (falls vorhanden).
+"""
+
+
+def ensure_icon_dirs(base: str, prefix: str) -> bool:
+    """www/mc_icons/<präfix>/ anlegen (mit kurzer Anleitung). True, wenn www neu ist."""
+    www_new = not os.path.isdir(os.path.dirname(base))
+    own = os.path.join(base, prefix)
+    os.makedirs(own, exist_ok=True)
+    readme = os.path.join(own, "LIESMICH.txt")
+    if not os.path.exists(readme):
+        with open(readme, "w", encoding="utf-8") as file:
+            file.write(README_TEXT.format(prefix=prefix))
+    return www_new
+
+
 class Hub:
     """Hält den letzten Stand vom ComputerCraft-Computer."""
 

@@ -113,7 +113,7 @@ Laufen deine ME-Systeme in unterschiedlichen Modpacks, bekommt jeder Eintrag sei
 python mc_icons_export_v1.3.py "PFAD\ZU\MODPACK2" "PFAD\ZU\1.21.1.jar" --prefix me2
 ```
 
-Die Bilder landen in `mc_icons/me2/`, nach dem Kopieren also in `/config/www/mc_icons/me2/`. Ein Eintrag nutzt seinen eigenen Ordner, sobald dort eine `index.txt` liegt, sonst den gemeinsamen Ordner `/config/www/mc_icons/`. Startest du das Script ohne Argumente, fragt es nach dem Präfix (leer = gemeinsam).
+Die Bilder landen in `mc_icons/me2/`, nach dem Kopieren also in `/config/www/mc_icons/me2/`. Diesen Ordner legt die Integration für jeden Eintrag selbst an, mit einer `LIESMICH.txt` und dem passenden Export-Befehl. Ein Eintrag nutzt seinen eigenen Ordner, sobald dort eine `index.txt` liegt, sonst den gemeinsamen Ordner `/config/www/mc_icons/`. Startest du das Script ohne Argumente, fragt es nach dem Präfix (leer = gemeinsam).
 
 ## Sicherheit
 

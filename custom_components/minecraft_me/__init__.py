@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import logging
 
 from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
@@ -12,11 +13,13 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_DASHBOARD, CONF_PREFIX, DOMAIN, LEGACY_PREFIX
+from .const import CONF_DASHBOARD, CONF_PREFIX, DOMAIN, ICON_DIR, LEGACY_PREFIX
 from .dashboard import async_register_dashboard, async_remove_dashboard
-from .hub import Hub
+from .hub import Hub, ensure_icon_dirs
 from .download import LuaDownloadView
 from .services import async_setup_services
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.TEXT, Platform.NUMBER, Platform.BUTTON]
 
@@ -35,6 +38,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: MeConfigEntry) -> bool:
     # Einträge aus Version 1.0 haben kein Präfix gespeichert -> alte IDs behalten
     hub = Hub(hass, entry.entry_id, entry.data.get(CONF_PREFIX, LEGACY_PREFIX), entry.title)
     entry.runtime_data = hub
+    try:
+        www_new = await hass.async_add_executor_job(
+            ensure_icon_dirs, hass.config.path(*ICON_DIR), hub.prefix)
+    except OSError as err:
+        _LOGGER.warning("Bilder-Ordner für %s nicht angelegt: %s", entry.title, err)
+    else:
+        if www_new:
+            # /local wird nur beim Start bereitgestellt, wenn www schon existiert
+            _LOGGER.warning("Ordner %s neu angelegt: Bilder erscheinen erst nach einem Neustart von HA",
+                            hass.config.path("www"))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     webhook.async_register(
         hass,
