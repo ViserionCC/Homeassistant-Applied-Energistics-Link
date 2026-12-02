@@ -228,6 +228,9 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
     craft_ok = e("binary_sensor.me_craft_moeglich", "craft_moeglich")
     craft_on = [{"condition": "state", "entity": craft_ok, "state": "on"}]
     craft_off = [{"condition": "state", "entity": craft_ok, "state_not": "on"}]
+    me_jobs_known = [{"condition": "state", "entity": e("sensor.me_craft_auftraege", "craft_auftraege"),
+                      "state_not": s} for s in ("unavailable", "unknown")]
+    ha_jobs_exist = [{"condition": "state", "entity": craft_status, "state_not": "bereit"}]
 
     craft_jobs = "\n".join([
         f"{{%- set jobs = state_attr('{craft_status}', 'auftraege') or [] %}}",
@@ -297,6 +300,11 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
             {"type": "grid", "column_span": 3, "visibility": craft_off, "cards": [
                 {"type": "markdown", "content": craft_unavailable},
             ]},
+            # Nur wenn das Script laufende Aufträge meldet (ab 2.2): ganz oben, volle Breite
+            {"type": "grid", "column_span": 3, "visibility": [*craft_on, *me_jobs_known], "cards": [
+                heading("Laufende Aufträge im ME-System", "mdi:progress-wrench"),
+                {"type": "markdown", "content": me_jobs},
+            ]},
             {"type": "grid", "visibility": craft_on, "cards": [
                 heading("Auftrag", "mdi:hammer-wrench"),
                 {"type": "entities", "entities": [
@@ -307,12 +315,9 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
                 {"type": "markdown",
                  "content": ("Name oder Teil davon eintragen. Passen mehrere Items, gewinnt ein exakter "
                              "Treffer, sonst der kürzeste Name.")},
-                heading("Aufträge aus Home Assistant", "mdi:history", heading_style="subtitle"),
-                {"type": "markdown", "content": craft_jobs},
-            ]},
-            {"type": "grid", "column_span": 2, "visibility": craft_on, "cards": [
-                heading("Laufende Aufträge im ME-System", "mdi:progress-wrench"),
-                {"type": "markdown", "content": me_jobs},
+                heading("Aufträge aus Home Assistant", "mdi:history", heading_style="subtitle",
+                        visibility=ha_jobs_exist),
+                {"type": "markdown", "content": craft_jobs, "visibility": ha_jobs_exist},
             ]},
             {"type": "grid", "column_span": 2, "visibility": craft_on, "cards": [
                 heading("Craftbare Items", "mdi:format-list-bulleted"),
