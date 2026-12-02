@@ -210,13 +210,15 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
     einrichtung = None
     if setup:
         offline = {"condition": "state", "entity": verbunden, "state_not": "on"}
+        online = {"condition": "state", "entity": verbunden, "state": "on"}
         admins = {"condition": "user", "users": setup["admins"]}
-        einrichtung = {"type": "grid", "column_span": 3, "cards": [
-            {"type": "markdown", "content": setup_markdown(hub, setup), "visibility": [offline, admins]},
+        # Im View-Header, damit sie mittig steht.
+        einrichtung = {"type": "vertical-stack", "visibility": [offline], "cards": [
+            {"type": "markdown", "content": setup_markdown(hub, setup), "visibility": [admins]},
             {"type": "markdown",
              "content": ("## Noch keine Daten vom ComputerCraft-Computer\n"
                          "Ein Administrator sieht hier, was im Lua-Script einzutragen ist."),
-             "visibility": [offline, {"condition": "not", "conditions": [admins]}]},
+             "visibility": [{"condition": "not", "conditions": [admins]}]},
         ]}
 
     uebersicht = {
@@ -231,7 +233,6 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
              "name": "Aktualisiert", "show_name": True, "show_state": True, "show_icon": True},
         ],
         "sections": [
-            *([einrichtung] if einrichtung else []),
             lager, energie, top,
             favoriten, top_fluids, verlauf,
             history("Energy Core, 24 Stunden", "mdi:chart-areaspline",
@@ -242,6 +243,11 @@ def build_config(hass: HomeAssistant, hub: Hub, setup: dict[str, Any] | None = N
                     e("sensor.me_energieverbrauch", "energieverbrauch"), "Verbrauch"),
         ],
     }
+    if einrichtung:
+        # Solange die Einrichtungs-Karte da ist, nur sie zeigen.
+        for part in (*uebersicht["badges"], *uebersicht["sections"]):
+            part["visibility"] = [*part.get("visibility", []), online]
+        uebersicht["header"] = {"layout": "center", "card": einrichtung}
 
     item_list = (
         "{%- set icons = true %}\n"
